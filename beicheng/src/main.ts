@@ -51,8 +51,8 @@ let missions: Mission[] = []
 let playing = false
 let paused = false
 let timeScale = 1
-let cameraYaw = 0.4
-let camDist = 4.6
+let cameraYaw = 0.0
+let camDist = 4.2
 let dragging = false
 let lastX = 0
 let bust = 0
@@ -558,13 +558,13 @@ function updateCamera(dt: number) {
     while (delta < -Math.PI) delta += Math.PI * 2
     cameraYaw += delta * (1 - Math.exp(-dt * (player.mode === "drive" ? 3.4 : 2)))
   }
-  const distWanted = player.mode === "drive" ? camDist + 3 : camDist + 1.4
+  const distWanted = player.mode === "drive" ? camDist + 1.8 : camDist
   const fx = Math.sin(cameraYaw)
   const fz = Math.cos(cameraYaw)
   let used = distWanted
   let cx = player.x - fx * distWanted
   let cz = player.z - fz * distWanted
-  for (let t = 1; t >= 0.28; t -= 0.12) {
+  for (let t = 1; t >= 0.35; t -= 0.1) {
     const px = player.x - fx * distWanted * t
     const pz = player.z - fz * distWanted * t
     if (!circleBlocked(sim.nav, px, pz, 0.25)) {
@@ -574,18 +574,31 @@ function updateCamera(dt: number) {
       break
     }
   }
-  const height = (player.mode === "drive" ? 3.8 : 3.2) * (0.7 + 0.3 * (used / distWanted))
+  const height = (player.mode === "drive" ? 2.25 : 2.0) * (0.8 + 0.2 * (used / distWanted))
   city.camera.position.set(cx, height, cz)
-  city.camera.lookAt(player.x, 1.15, player.z)
+  city.camera.lookAt(player.x + fx * 3.0, 1.55, player.z + fz * 3.0)
 }
 
+let titlePhase = 0
 function titleCamera(dt: number) {
-  cameraYaw += dt * 0.12
-  const distWanted = 16
-  const x = map.spawn.x - Math.sin(cameraYaw) * distWanted
-  const z = map.spawn.z - Math.cos(cameraYaw) * distWanted
-  city.camera.position.set(x, 9, z)
-  city.camera.lookAt(map.spawn.x, 2, map.spawn.z)
+  titlePhase += dt * 0.22
+  const yaw = player.yaw + Math.sin(titlePhase) * 0.28
+  const distWanted = 6.2
+  const fx = Math.sin(yaw)
+  const fz = Math.cos(yaw)
+  let cx = map.spawn.x - fx * distWanted
+  let cz = map.spawn.z - fz * distWanted
+  for (let t = 1; t >= 0.45; t -= 0.1) {
+    const px = map.spawn.x - fx * distWanted * t
+    const pz = map.spawn.z - fz * distWanted * t
+    if (!circleBlocked(sim.nav, px, pz, 0.35)) {
+      cx = px
+      cz = pz
+      break
+    }
+  }
+  city.camera.position.set(cx, 2.7, cz)
+  city.camera.lookAt(map.spawn.x + fx * 6.0, 2.4, map.spawn.z + fz * 6.0)
 }
 
 let last = performance.now()
@@ -629,7 +642,7 @@ function frame(now: number) {
   if (playing) updateCamera(dt)
   else if (city) titleCamera(dt)
   if (city) {
-    city.update({ sim, player, vehicles, minute: sim.minute })
+    city.update({ sim, player, vehicles, minute: sim.minute, dt })
     city.draw()
   }
   if (playing) {
@@ -720,7 +733,7 @@ function bind() {
     "wheel",
     (event) => {
       event.preventDefault()
-      camDist = Math.max(4.2, Math.min(14, camDist + event.deltaY * 0.01))
+      camDist = Math.max(3.2, Math.min(12, camDist + event.deltaY * 0.01))
     },
     { passive: false },
   )
@@ -783,11 +796,11 @@ function bind() {
 
 function parkNearSpawn(list: Vehicle[], spawn: { x: number; z: number }) {
   const spots = [
-    [2.6, 0],
-    [-2.6, 0],
-    [0, 2.6],
+    [2.6, 0.4],
+    [-2.6, 0.6],
+    [0.8, 3.0],
   ]
-  const colors = [0xf4d35e, 0xe85d4c, 0x7bdff2]
+  const colors = [0xc94238, 0xe8eaed, 0x2a313b]
   spots.forEach(([dx, dz], index) => {
     const spot = nearestFree(sim.nav, spawn.x + dx, spawn.z + dz, 5)
     if (!spot) return
@@ -797,18 +810,23 @@ function parkNearSpawn(list: Vehicle[], spawn: { x: number; z: number }) {
       kind: "scooter",
       x: spot.x,
       z: spot.z,
-      yaw: 0.6,
+      yaw: 0.4 + index * 0.25,
       speed: 0,
-      color: colors[index] ?? 0xf4d35e,
+      color: colors[index] ?? 0xc94238,
     })
   })
 }
 
-function streetSpawn(): { x: number; z: number } {
+function streetSpawn(): { x: number; z: number; yaw: number } {
   const road = map.roads.find((item) => item.name === "漢中街") ?? map.roads.find((item) => item.name === "成都路")
-  if (!road) return { x: map.spawn.x, z: map.spawn.z }
-  const mid = road.pts[Math.floor(road.pts.length / 2)]
-  return nearestFree(sim.nav, mid[0], mid[1], 8) ?? { x: mid[0], z: mid[1] }
+  if (!road) return { x: map.spawn.x, z: map.spawn.z, yaw: 0 }
+  const idx = Math.floor(road.pts.length / 2)
+  const mid = road.pts[idx]
+  const next = road.pts[Math.min(road.pts.length - 1, idx + 1)]
+  const prev = road.pts[Math.max(0, idx - 1)]
+  const yaw = Math.atan2(next[0] - prev[0], next[1] - prev[1])
+  const pos = nearestFree(sim.nav, mid[0], mid[1], 8) ?? { x: mid[0], z: mid[1] }
+  return { x: pos.x, z: pos.z, yaw }
 }
 
 async function boot() {
@@ -856,11 +874,12 @@ async function boot() {
   map.spawn = { ...map.spawn, x: spawn.x, z: spawn.z }
   sim.player.x = spawn.x
   sim.player.z = spawn.z
+  cameraYaw = spawn.yaw
   player = {
     name: "阿凱",
     x: spawn.x,
     z: spawn.z,
-    yaw: 0.2,
+    yaw: spawn.yaw,
     money: 480,
     carrying: null,
     mode: "foot",
@@ -870,9 +889,11 @@ async function boot() {
   missions = initialMissions()
   refreshObjectives(sim, missions)
   freshJson = JSON.stringify(snapshot())
-  showLoading("把紅樓和霓虹燈立起來…", 0.9)
+  showLoading("正在載入 3D 擬真街景與人物模型…", 0.85)
   await document.fonts.ready
-  city = createCity(view, map, sim.agents, vehicles)
+  city = await createCity(view, map, sim.agents, vehicles, (ratio) => {
+    showLoading("正在載入 3D 擬真街景與人物模型…", 0.85 + ratio * 0.14)
+  })
   city.resize()
   loading.hidden = true
   title.hidden = false
