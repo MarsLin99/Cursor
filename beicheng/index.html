@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>北城</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="view" tabindex="0"></canvas>
+    <div id="labels"></div>
+    <div id="vignette"></div>
+
+    <section id="loading">
+      <p class="brand">北城</p>
+      <p id="loading-text">正在把西門町的路鋪開…</p>
+      <div class="bar"><span id="loading-bar"></span></div>
+    </section>
+
+    <section id="title" hidden>
+      <div class="poster">
+        <p class="eyebrow">臺北・萬華・西門町</p>
+        <h1>北城</h1>
+        <p class="tag">每個路人都在過自己的一天。</p>
+        <p class="blurb">
+          街道依照 OpenStreetMap 的西門町路網重建，不是 Google 街景貼圖。店家會開門、打烊；路人會餓、會翹班、會因為你改變今晚。沒有人沿著同一條路線無限循環。
+        </p>
+        <label class="name">你的名字 <input id="name" maxlength="8" value="阿凱" /></label>
+        <div class="row">
+          <button id="start" type="button">開始今晚</button>
+          <button id="resume" type="button" hidden>繼續這座城</button>
+        </div>
+        <ul class="keys">
+          <li>WASD 移動，滑鼠拖曳看四周</li>
+          <li>Shift 跑　E 說話或買東西　F 騎車</li>
+          <li>J 任務　M 地圖　T 附近的人　[ ] 時間快轉</li>
+        </ul>
+        <p class="legal">地圖資料 © OpenStreetMap 貢獻者。店名來自開放街圖，本作為虛構遊戲，與店家無關。</p>
+      </div>
+    </section>
+
+    <div id="hud" hidden>
+      <header>
+        <div>
+          <strong>北城</strong>
+          <span id="clock"></span>
+          <span id="weather"></span>
+          <span id="scale"></span>
+        </div>
+        <div>
+          <span id="money"></span>
+          <span id="wanted"></span>
+        </div>
+      </header>
+      <p id="objective"></p>
+      <p id="ticker"></p>
+      <p id="carry"></p>
+      <canvas id="mini" width="210" height="210"></canvas>
+      <p id="prompt"></p>
+      <p id="help">WASD 移動 · 拖曳視角 · E 互動 · F 騎車 · J 任務 · M 地圖 · T 附近的人 · [ ] 快轉</p>
+      <p class="legal hud-legal">© OpenStreetMap 貢獻者</p>
+    </div>
+
+    <section id="talk" hidden>
+      <div class="panel">
+        <div id="needs"></div>
+        <div id="talk-lines"></div>
+        <h3>今天實際做過的事</h3>
+        <ul id="talk-memory"></ul>
+        <div id="talk-choices"></div>
+      </div>
+    </section>
+
+    <section id="journal" hidden>
+      <div class="panel">
+        <header><h2>任務</h2><button type="button" data-close="journal">關閉</button></header>
+        <div id="journal-list"></div>
+        <h3>城裡剛發生</h3>
+        <ul id="journal-news"></ul>
+      </div>
+    </section>
+
+    <section id="people" hidden>
+      <div class="panel">
+        <header><h2>附近的人</h2><button type="button" data-close="people">關閉</button></header>
+        <div id="people-list"></div>
+      </div>
+    </section>
+
+    <section id="mapfull" hidden>
+      <header><h2>西門町</h2><button type="button" data-close="mapfull">關閉</button></header>
+      <canvas id="mapc"></canvas>
+      <p class="legend">紅點是你。帶名字的是今晚跟你有關的人，位置會跟著他們走。</p>
+    </section>
+
+    <section id="pause" hidden>
+      <div class="panel">
+        <h2>暫停</h2>
+        <p>時間停在這一刻。他們的記憶還在。</p>
+        <button id="resume-play" type="button">繼續</button>
+        <button id="to-title" type="button">回到標題（已自動儲存）</button>
+      </div>
+    </section>
+
+    <div id="toast"></div>
+
+    <div id="touch">
+      <div id="stick" aria-hidden="true"><span></span></div>
+      <div class="touch-buttons">
+        <button type="button" data-act="use">互動</button>
+        <button type="button" data-act="ride">騎車</button>
+        <button type="button" data-act="journal">任務</button>
+        <button type="button" data-act="map">地圖</button>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
