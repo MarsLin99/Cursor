@@ -1,4 +1,8 @@
 import * as THREE from "three"
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js"
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js"
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js"
 import { circleBlocked, type NavGrid } from "./nav"
 import { buildDistrict, makeCar, makePerson, makeScooter, posePerson, signSprite } from "./scenery"
 import type { Sim } from "./sim"
@@ -22,6 +26,7 @@ export interface City {
   camera: THREE.PerspectiveCamera
   update(state: { sim: Sim; player: Player; vehicles: Vehicle[]; minute: number }): void
   resize(): void
+  draw(): void
 }
 
 function rankRoad(name: string, kind: string): number {
@@ -78,20 +83,52 @@ export function scatterVehicles(map: GameMap, nav: NavGrid): Vehicle[] {
   return out
 }
 
+function nightEnv(): THREE.Texture {
+  const c = document.createElement("canvas")
+  c.width = 512
+  c.height = 256
+  const g = c.getContext("2d")!
+  const sky = g.createLinearGradient(0, 0, 0, 256)
+  sky.addColorStop(0, "#0a1020")
+  sky.addColorStop(0.45, "#1a1430")
+  sky.addColorStop(0.72, "#3a2048")
+  sky.addColorStop(1, "#ff7a4a")
+  g.fillStyle = sky
+  g.fillRect(0, 0, 512, 256)
+  for (const [x, col] of [
+    [60, "#ff2d55"],
+    [140, "#ffb703"],
+    [230, "#3a86ff"],
+    [320, "#06d6a0"],
+    [400, "#e85aad"],
+    [470, "#ff6b35"],
+  ] as const) {
+    const glow = g.createRadialGradient(x, 180, 4, x, 180, 70)
+    glow.addColorStop(0, col)
+    glow.addColorStop(1, "rgba(0,0,0,0)")
+    g.fillStyle = glow
+    g.fillRect(x - 70, 110, 140, 140)
+  }
+  const tex = new THREE.CanvasTexture(c)
+  tex.mapping = THREE.EquirectangularReflectionMapping
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
+}
+
 export function createCity(canvas: HTMLCanvasElement, map: GameMap, agents: Agent[], vehicles: Vehicle[]): City {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75))
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.6))
   renderer.setSize(canvas.clientWidth, canvas.clientHeight, false)
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.05
 
   const scene = new THREE.Scene()
-  scene.background = new THREE.Color("#141822")
-  scene.fog = new THREE.Fog("#141822", 55, 240)
+  scene.background = new THREE.Color("#0c1018")
+  scene.fog = new THREE.FogExp2("#0c1018", 0.012)
 
-  const camera = new THREE.PerspectiveCamera(58, 1, 0.1, 500)
-  camera.position.set(map.spawn.x, 8, map.spawn.z + 12)
+  const camera = new THREE.PerspectiveCamera(52, 1, 0.1, 500)
+  camera.position.set(map.spawn.x, 5.5, map.spawn.z + 9)
 
   const hemi = new THREE.HemisphereLight("#d7e6f5", "#3a332c", 0.72)
   scene.add(hemi)
@@ -100,11 +137,23 @@ export function createCity(canvas: HTMLCanvasElement, map: GameMap, agents: Agen
   scene.add(sun)
   const amb = new THREE.AmbientLight("#fff4e8", 0.32)
   scene.add(amb)
+  const fill = new THREE.DirectionalLight("#ff9a6a", 0.15)
+  fill.position.set(-20, 12, -10)
+  scene.add(fill)
+
+  const env = nightEnv()
+  scene.environment = env
 
   const district = buildDistrict(map)
   for (const object of district.objects) scene.add(object)
   const buildingMats = district.facadeMats
   const skyMat = district.sky.material as THREE.MeshBasicMaterial
+
+  const composer = new EffectComposer(renderer)
+  composer.addPass(new RenderPass(scene, camera))
+  const bloom = new UnrealBloomPass(new THREE.Vector2(canvas.clientWidth || 1, canvas.clientHeight || 1), 0.28, 0.4, 0.88)
+  composer.addPass(bloom)
+  composer.addPass(new OutputPass())
 
   const people = new Map<string, THREE.Group>()
   const grown = new Map<string, THREE.Object3D>()
@@ -150,8 +199,14 @@ export function createCity(canvas: HTMLCanvasElement, map: GameMap, agents: Agen
     const w = canvas.clientWidth || window.innerWidth
     const h = canvas.clientHeight || window.innerHeight
     renderer.setSize(w, h, false)
+    composer.setSize(w, h)
+    bloom.setSize(w, h)
     camera.aspect = w / Math.max(1, h)
     camera.updateProjectionMatrix()
+  }
+
+  function draw() {
+    composer.render()
   }
 
   function update(state: { sim: Sim; player: Player; vehicles: Vehicle[]; minute: number }) {
@@ -159,20 +214,32 @@ export function createCity(canvas: HTMLCanvasElement, map: GameMap, agents: Agen
     const hour = hourOf(state.minute)
     const night = hour >= 17.3 || hour < 5.8
     const dusk = (hour >= 16.1 && hour < 17.3) || (hour >= 5.2 && hour < 6.5)
-    const sky = night ? new THREE.Color("#141822") : dusk ? new THREE.Color("#e38a62") : new THREE.Color("#c5e4f6")
+    const sky = night ? new THREE.Color("#0a0e18") : dusk ? new THREE.Color("#e38a62") : new THREE.Color("#c5e4f6")
     scene.background = sky
-    if (scene.fog) (scene.fog as THREE.Fog).color.copy(sky)
+    if (scene.fog instanceof THREE.FogExp2) {
+      scene.fog.color.copy(sky)
+      scene.fog.density = night ? 0.014 : dusk ? 0.01 : 0.006
+    }
     skyMat.map = night ? district.skies.night : dusk ? district.skies.dusk : district.skies.day
     skyMat.needsUpdate = true
-    hemi.intensity = night ? 0.42 : dusk ? 0.55 : 0.85
-    sun.intensity = night ? 0.22 : dusk ? 0.7 : 1.45
-    amb.intensity = night ? 0.38 : dusk ? 0.32 : 0.28
+    hemi.intensity = night ? 0.28 : dusk ? 0.55 : 0.85
+    sun.intensity = night ? 0.12 : dusk ? 0.7 : 1.45
+    amb.intensity = night ? 0.22 : dusk ? 0.32 : 0.28
+    fill.intensity = night ? 0.35 : dusk ? 0.2 : 0.05
     for (const mat of buildingMats) {
-      mat.emissive.set(night ? "#ffc48a" : "#ffffff")
-      mat.emissiveIntensity = night ? 0.72 : dusk ? 0.35 : 0.08
+      mat.emissive.set(night ? "#ffb070" : "#ffffff")
+      mat.emissiveIntensity = night ? 0.95 : dusk ? 0.4 : 0.08
     }
-    for (const lamp of district.lamps) lamp.intensity = night ? 14 : dusk ? 4 : 0
-    renderer.toneMappingExposure = night ? 1.28 : 1.02
+    for (const mat of district.wetMats) {
+      mat.roughness = night ? 0.18 : 0.7
+      mat.metalness = night ? 0.62 : 0.05
+      mat.envMapIntensity = night ? 1.45 : 0.35
+    }
+    for (const lamp of district.lamps) lamp.intensity = night ? 18 : dusk ? 5 : 0
+    for (const neon of district.neonLights) neon.intensity = night ? 22 : dusk ? 6 : 0
+    bloom.strength = night ? 0.38 : dusk ? 0.22 : 0.08
+    bloom.threshold = night ? 0.86 : 0.92
+    renderer.toneMappingExposure = night ? 1.08 : 1.02
 
     for (const a of state.sim.agents) {
       const sco = a.hasScooter || a.role === "警察"
@@ -255,5 +322,5 @@ export function createCity(canvas: HTMLCanvasElement, map: GameMap, agents: Agen
   }
 
   resize()
-  return { renderer, scene, camera, update, resize }
+  return { renderer, scene, camera, update, resize, draw }
 }

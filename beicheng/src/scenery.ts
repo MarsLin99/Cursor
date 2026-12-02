@@ -153,42 +153,51 @@ function wallMaps(kind: string) {
 
 function shopMaps(kind: string) {
   const band =
-    kind === "food" ? "#d7263d" : kind === "night" ? "#f2c14e" : kind === "teal" ? "#148f77" : kind === "pink" ? "#e84393" : kind === "hotel" ? "#c6a15b" : kind === "brick" ? "#7a382f" : kind === "colonial" ? "#efe6d4" : "#2457d6"
+    kind === "food" ? "#ff2d55" : kind === "night" ? "#ffd166" : kind === "teal" ? "#06d6a0" : kind === "pink" ? "#ff4d9e" : kind === "hotel" ? "#e0b76a" : kind === "brick" ? "#9a4036" : kind === "colonial" ? "#efe6d4" : "#3a86ff"
   return pair((g, glow) => {
     if (glow) {
       g.fillStyle = "#000"
       g.fillRect(0, 0, 256, 160)
-      g.fillStyle = band
-      g.fillRect(0, 0, 256, 42)
+      const grad = g.createLinearGradient(0, 0, 0, 48)
+      grad.addColorStop(0, "#ffffff")
+      grad.addColorStop(0.35, band)
+      grad.addColorStop(1, "#000")
+      g.fillStyle = grad
+      g.fillRect(0, 0, 256, 48)
       g.fillStyle = "#ffd7a8"
-      g.fillRect(36, 96, 28, 22)
-      g.fillRect(168, 108, 22, 16)
+      g.fillRect(28, 78, 52, 58)
+      g.fillRect(96, 96, 34, 36)
+      g.fillRect(176, 88, 44, 46)
       return
     }
     g.fillStyle = band
-    g.fillRect(0, 0, 256, 42)
-    g.fillStyle = "rgba(255,255,255,0.35)"
-    g.fillRect(0, 0, 256, 6)
-    g.fillStyle = "rgba(255,255,255,0.85)"
-    g.fillRect(18, 16, 92, 12)
-    g.fillRect(124, 16, 46, 12)
-    g.fillStyle = "#1b242c"
-    g.fillRect(0, 42, 256, 118)
-    g.strokeStyle = "#d5dde4"
-    g.lineWidth = 3
-    g.strokeRect(16, 58, 148, 86)
+    g.fillRect(0, 0, 256, 48)
+    g.fillStyle = "rgba(255,255,255,0.55)"
+    g.fillRect(0, 0, 256, 8)
+    g.fillStyle = "rgba(255,255,255,0.9)"
+    g.fillRect(16, 16, 110, 16)
+    g.fillRect(136, 16, 58, 16)
+    g.fillStyle = "#0d141c"
+    g.fillRect(0, 48, 256, 112)
+    g.fillStyle = "#1a2430"
+    g.fillRect(12, 60, 152, 86)
+    g.strokeStyle = "#e8eef4"
+    g.lineWidth = 4
+    g.strokeRect(12, 60, 152, 86)
     g.beginPath()
-    g.moveTo(90, 58)
-    g.lineTo(90, 144)
-    g.moveTo(16, 100)
-    g.lineTo(164, 100)
+    g.moveTo(88, 60)
+    g.lineTo(88, 146)
+    g.moveTo(12, 104)
+    g.lineTo(164, 104)
     g.stroke()
-    g.fillStyle = "rgba(190,220,235,0.28)"
-    g.fillRect(24, 66, 28, 70)
+    g.fillStyle = "rgba(180,220,255,0.35)"
+    g.fillRect(20, 68, 28, 70)
     g.fillStyle = "#c8a36a"
-    g.fillRect(176, 56, 62, 96)
+    g.fillRect(176, 58, 66, 90)
     g.fillStyle = "#8d6b3a"
-    g.fillRect(198, 96, 6, 40)
+    g.fillRect(200, 98, 8, 40)
+    g.fillStyle = "rgba(255,120,180,0.35)"
+    g.fillRect(0, 148, 256, 12)
   }, 256, 160, true)
 }
 
@@ -198,16 +207,22 @@ function paved(kind: "asphalt" | "walk" | "brick"): THREE.CanvasTexture {
   c.height = 256
   const g = c.getContext("2d")!
   if (kind === "asphalt") {
-    g.fillStyle = "#3a3e45"
+    g.fillStyle = "#2a2e34"
     g.fillRect(0, 0, 256, 256)
-    for (let i = 0; i < 1800; i++) {
+    for (let i = 0; i < 2800; i++) {
       const x = (i * 47) % 256
       const y = (i * 91) % 256
       const n = (Math.sin(i * 12.9898) * 43758.5453) % 1
-      g.fillStyle = n > 0.5 ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.08)"
+      g.fillStyle = n > 0.55 ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.12)"
       g.fillRect(x, y, 2, 2)
     }
-    g.strokeStyle = "rgba(0,0,0,0.25)"
+    g.fillStyle = "rgba(180,200,220,0.08)"
+    for (let i = 0; i < 8; i++) {
+      g.beginPath()
+      g.ellipse((i * 73) % 256, (i * 97) % 256, 28 + (i % 3) * 10, 12 + (i % 2) * 6, 0, 0, Math.PI * 2)
+      g.fill()
+    }
+    g.strokeStyle = "rgba(0,0,0,0.3)"
     g.strokeRect(0.5, 0.5, 255, 255)
   } else if (kind === "walk") {
     g.fillStyle = "#cfc6b8"
@@ -634,11 +649,15 @@ export interface District {
   sky: THREE.Mesh
   skies: { day: THREE.Texture; dusk: THREE.Texture; night: THREE.Texture }
   lamps: THREE.PointLight[]
+  neonLights: THREE.PointLight[]
+  wetMats: THREE.MeshStandardMaterial[]
 }
 
 export function buildDistrict(map: GameMap): District {
   const objects: THREE.Object3D[] = []
   const facadeMats: THREE.MeshStandardMaterial[] = []
+  const neonLights: THREE.PointLight[] = []
+  const wetMats: THREE.MeshStandardMaterial[] = []
   const groundTex = paved("walk")
   groundTex.repeat.set(80, 80)
   const ground = new THREE.Mesh(
@@ -695,11 +714,21 @@ export function buildDistrict(map: GameMap): District {
       }
     }
   }
-  const asphaltMat = new THREE.MeshStandardMaterial({ map: paved("asphalt"), roughness: 0.96, metalness: 0.04, side: THREE.DoubleSide })
-  const walkMat = new THREE.MeshStandardMaterial({ map: paved("walk"), roughness: 0.9, side: THREE.DoubleSide })
-  const brickMat = new THREE.MeshStandardMaterial({ map: paved("brick"), roughness: 0.88, side: THREE.DoubleSide })
-  const dashMat = new THREE.MeshStandardMaterial({ color: "#f2efe4", roughness: 0.6, side: THREE.DoubleSide })
-  const zebraMat = new THREE.MeshStandardMaterial({ color: "#f7f4ee", roughness: 0.55, side: THREE.DoubleSide })
+  const asphaltMat = new THREE.MeshPhysicalMaterial({
+    map: paved("asphalt"),
+    color: "#3a4048",
+    roughness: 0.22,
+    metalness: 0.55,
+    clearcoat: 1,
+    clearcoatRoughness: 0.18,
+    envMapIntensity: 1.35,
+    side: THREE.DoubleSide,
+  })
+  const walkMat = new THREE.MeshStandardMaterial({ map: paved("walk"), roughness: 0.82, metalness: 0.08, envMapIntensity: 0.55, side: THREE.DoubleSide })
+  const brickMat = new THREE.MeshStandardMaterial({ map: paved("brick"), roughness: 0.78, metalness: 0.12, envMapIntensity: 0.7, side: THREE.DoubleSide })
+  const dashMat = new THREE.MeshStandardMaterial({ color: "#f2efe4", roughness: 0.45, metalness: 0.15, side: THREE.DoubleSide })
+  const zebraMat = new THREE.MeshStandardMaterial({ color: "#f7f4ee", roughness: 0.4, metalness: 0.12, side: THREE.DoubleSide })
+  wetMats.push(asphaltMat as unknown as THREE.MeshStandardMaterial, walkMat, brickMat)
   for (const [b, mat] of [
     [asphalt, asphaltMat],
     [walk, walkMat],
@@ -709,6 +738,37 @@ export function buildDistrict(map: GameMap): District {
   ] as const) {
     const mesh = meshOf(b, mat)
     if (mesh) objects.push(mesh)
+  }
+
+  const puddleMat = new THREE.MeshPhysicalMaterial({
+    color: "#6a7a88",
+    roughness: 0.05,
+    metalness: 0.95,
+    clearcoat: 1,
+    clearcoatRoughness: 0.05,
+    envMapIntensity: 2.2,
+    transparent: true,
+    opacity: 0.82,
+    side: THREE.DoubleSide,
+  })
+  wetMats.push(puddleMat as unknown as THREE.MeshStandardMaterial)
+  let puddleN = 0
+  for (const road of map.roads) {
+    if (puddleN >= 14) break
+    if (!(road.kind === "pedestrian" || road.kind === "primary" || road.kind === "secondary")) continue
+    if (road.pts.length < 2) continue
+    const mid = road.pts[Math.floor(road.pts.length * (0.35 + (puddleN % 3) * 0.15)) % road.pts.length]
+    const nxt = road.pts[Math.min(road.pts.length - 1, Math.floor(road.pts.length / 2) + 1)]
+    const yaw = Math.atan2(nxt[0] - mid[0], nxt[1] - mid[1])
+    const puddle = new THREE.Mesh(
+      new THREE.CircleGeometry(1.1 + (puddleN % 4) * 0.45, 28),
+      puddleMat,
+    )
+    puddle.rotation.x = -Math.PI / 2
+    puddle.rotation.z = -yaw
+    puddle.position.set(mid[0] + Math.sin(yaw) * ((puddleN % 3) - 1) * 1.2, 0.06, mid[1] + Math.cos(yaw) * ((puddleN % 3) - 1) * 0.4)
+    objects.push(puddle)
+    puddleN++
   }
 
   const styles = ["tile", "green", "curtain", "brick", "colonial", "hotel"]
@@ -822,6 +882,58 @@ export function buildDistrict(map: GameMap): District {
   const acMesh = meshOf(acs, sharedMat("ac", "#e7ebef", 0.55, 0.08))
   for (const mesh of [tankMesh, columnMesh, slabMesh, awningMesh, balconyMesh, railMesh, acMesh]) if (mesh) objects.push(mesh)
 
+  const neonStrips = bucket()
+  const shopGlow = bucket()
+  const neonPalette = ["#ff2d55", "#ffb703", "#3a86ff", "#06d6a0", "#e85aad", "#ff6b35"]
+  let stripN = 0
+  for (const b of map.buildings) {
+    const pts = soften(b)
+    if (!pts || pts.length < 3) continue
+    const look = lookOf(b)
+    if (look === "brick" || look === "colonial") continue
+    const edge = longestEdge(pts)
+    if (!edge || edge.len < 7) continue
+    const [cx, cz] = centroid(pts)
+    const [nx, nz] = outward(edge, cx, cz)
+    const dx = edge.bx - edge.ax
+    const dz = edge.bz - edge.az
+    const yaw = Math.atan2(dx, dz)
+    const mx = (edge.ax + edge.bx) / 2 + nx * 0.2
+    const mz = (edge.az + edge.bz) / 2 + nz * 0.2
+    pushBox(neonStrips, mx, 3.35, mz, Math.min(edge.len * 0.92, 16), 0.08, 0.12, yaw)
+    pushBox(shopGlow, mx + nx * 0.55, 1.55, mz + nz * 0.55, Math.min(edge.len * 0.7, 10), 2.4, 0.08, yaw)
+    if (stripN < 12) {
+      const hue = neonPalette[stripN % neonPalette.length]
+      const light = new THREE.PointLight(hue, 0, 14, 2)
+      light.position.set(mx + nx * 0.8, 2.4, mz + nz * 0.8)
+      neonLights.push(light)
+      objects.push(light)
+    }
+    stripN++
+  }
+  const neonMesh = meshOf(
+    neonStrips,
+    new THREE.MeshStandardMaterial({
+      color: "#ff4d88",
+      emissive: "#ff2d55",
+      emissiveIntensity: 2.4,
+      roughness: 0.25,
+      metalness: 0.1,
+    }),
+  )
+  const glowMesh = meshOf(
+    shopGlow,
+    new THREE.MeshStandardMaterial({
+      color: "#ffd7a8",
+      emissive: "#ffbf80",
+      emissiveIntensity: 1.6,
+      roughness: 0.4,
+      transparent: true,
+      opacity: 0.85,
+    }),
+  )
+  for (const mesh of [neonMesh, glowMesh]) if (mesh) objects.push(mesh)
+
   const plates = ["漢中街", "成都路", "峨眉街", "武昌街一段", "中華路一段", "昆明街", "寶慶路", "衡陽路", "西寧南路", "漢口街一段", "內江街", "康定路"]
   for (const name of plates) {
     const road = map.roads.find((r) => r.name === name)
@@ -933,43 +1045,90 @@ export function buildDistrict(map: GameMap): District {
   let bannerN = 0
   for (const road of map.roads) {
     if (road.kind !== "pedestrian" || road.pts.length < 2 || bannerN >= bannerText.length) continue
-    const board = verticalNeon(bannerText[bannerN], bannerColor[bannerN])
+    const hue = bannerColor[bannerN]
+    const board = verticalNeon(bannerText[bannerN], hue)
     const mid = road.pts[Math.floor(road.pts.length / 2)]
     const nxt = road.pts[Math.min(road.pts.length - 1, Math.floor(road.pts.length / 2) + 1)]
     const yaw = Math.atan2(nxt[0] - mid[0], nxt[1] - mid[1])
     const nx = -Math.sin(yaw)
     const nz = -Math.cos(yaw)
-    board.position.set(mid[0] + nx * road.width * 0.46, 5.1, mid[1] + nz * road.width * 0.46)
+    const bx = mid[0] + nx * road.width * 0.46
+    const bz = mid[1] + nz * road.width * 0.46
+    board.position.set(bx, 5.1, bz)
     board.lookAt(mid[0], 5.1, mid[1])
     objects.push(board)
+    const glow = new THREE.PointLight(hue, 0, 16, 2)
+    glow.position.set(bx, 4.2, bz)
+    neonLights.push(glow)
+    objects.push(glow)
     bannerN++
   }
 
-  const skies = { day: skyTex("day"), dusk: skyTex("dusk"), night: skyTex("night") }
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(420, 20, 12), new THREE.MeshBasicMaterial({ map: skies.night, side: THREE.BackSide, depthWrite: false }))
-  objects.push(sky)
-
-  return { objects, facadeMats, sky, skies, lamps: lights }
-}
-
-function parkedScooters(map: GameMap): THREE.InstancedMesh | null {
-  const geo = scooterGeometry()
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.25 })
-  const spots: { x: number; z: number; yaw: number }[] = []
+  const clutter = bucket()
+  const bins = bucket()
+  let clutterN = 0
   for (const road of map.roads) {
-    if (road.kind === "primary") continue
-    for (let i = 0; i < road.pts.length - 1 && spots.length < 55; i++) {
+    if (road.kind === "service" || road.pts.length < 2) continue
+    for (let i = 0; i < road.pts.length - 1 && clutterN < 40; i++) {
       const a = road.pts[i]
       const b = road.pts[i + 1]
       const len = Math.hypot(b[0] - a[0], b[1] - a[1])
-      if (len < 18) continue
+      if (len < 16) continue
       const dx = (b[0] - a[0]) / len
       const dz = (b[1] - a[1]) / len
       const nx = -dz
       const nz = dx
-      const x = a[0] + dx * len * 0.45 + nx * road.width * 0.34
-      const z = a[1] + dz * len * 0.45 + nz * road.width * 0.34
-      spots.push({ x, z, yaw: Math.atan2(dx, dz) })
+      const side = road.width * 0.46
+      const x = a[0] + dx * len * 0.6 + nx * side
+      const z = a[1] + dz * len * 0.6 + nz * side
+      if (clutterN % 2 === 0) {
+        pushBox(bins, x, 0.42, z, 0.42, 0.84, 0.42)
+      } else {
+        pushBox(clutter, x, 0.35, z, 0.18, 0.7, 0.18)
+        pushBox(clutter, x, 0.78, z, 0.55, 0.05, 0.55)
+      }
+      clutterN++
+    }
+  }
+  const binMesh = meshOf(bins, sharedMat("bin", "#2f6a48", 0.55, 0.15))
+  const clutterMesh = meshOf(clutter, sharedMat("bollard", "#cfd3d8", 0.4, 0.35))
+  for (const mesh of [binMesh, clutterMesh]) if (mesh) objects.push(mesh)
+
+  const skies = { day: skyTex("day"), dusk: skyTex("dusk"), night: skyTex("night") }
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(420, 24, 16), new THREE.MeshBasicMaterial({ map: skies.night, side: THREE.BackSide, depthWrite: false }))
+  objects.push(sky)
+
+  return { objects, facadeMats, sky, skies, lamps: lights, neonLights, wetMats }
+}
+
+function parkedScooters(map: GameMap): THREE.InstancedMesh | null {
+  const geo = scooterGeometry()
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.28,
+    metalness: 0.45,
+    envMapIntensity: 1.1,
+  })
+  const spots: { x: number; z: number; yaw: number }[] = []
+  for (const road of map.roads) {
+    if (road.kind === "primary") continue
+    for (let i = 0; i < road.pts.length - 1 && spots.length < 90; i++) {
+      const a = road.pts[i]
+      const b = road.pts[i + 1]
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1])
+      if (len < 12) continue
+      const dx = (b[0] - a[0]) / len
+      const dz = (b[1] - a[1]) / len
+      const nx = -dz
+      const nz = dx
+      const yaw = Math.atan2(dx, dz)
+      const row = Math.min(5, Math.floor(len / 2.2))
+      for (let r = 0; r < row && spots.length < 90; r++) {
+        const t = (r + 0.8) / (row + 1)
+        const x = a[0] + dx * len * t + nx * road.width * 0.36
+        const z = a[1] + dz * len * t + nz * road.width * 0.36
+        spots.push({ x, z, yaw: yaw + Math.PI / 2 })
+      }
     }
   }
   if (!spots.length) return null
@@ -1044,12 +1203,20 @@ function scooterGeometry(): THREE.BufferGeometry {
 export function makeScooter(color: number): THREE.Group {
   const g = new THREE.Group()
   const hex = `#${color.toString(16).padStart(6, "0")}`
+  const paint = new THREE.MeshPhysicalMaterial({
+    color: hex,
+    roughness: 0.22,
+    metalness: 0.55,
+    clearcoat: 1,
+    clearcoatRoughness: 0.12,
+    envMapIntensity: 1.2,
+  })
   const mats: Record<ScooterSlot, THREE.Material> = {
-    paint: sharedMat("paint", hex, 0.32, 0.55),
+    paint,
     dark: sharedMat("seat", "#171717", 0.72, 0.05),
-    metal: sharedMat("chrome", "#d5d8dc", 0.25, 0.85),
-    lamp: new THREE.MeshStandardMaterial({ color: "#fff6d8", emissive: "#fff1c4", emissiveIntensity: 1.1 }),
-    tail: new THREE.MeshStandardMaterial({ color: "#ff3b30", emissive: "#ff2a22", emissiveIntensity: 0.9 }),
+    metal: sharedMat("chrome", "#d5d8dc", 0.18, 0.92),
+    lamp: new THREE.MeshStandardMaterial({ color: "#fff6d8", emissive: "#fff1c4", emissiveIntensity: 1.6 }),
+    tail: new THREE.MeshStandardMaterial({ color: "#ff3b30", emissive: "#ff2a22", emissiveIntensity: 1.2 }),
   }
   for (const bit of scooterBits()) g.add(new THREE.Mesh(bit.geo, mats[bit.slot]))
   return g
@@ -1058,10 +1225,25 @@ export function makeScooter(color: number): THREE.Group {
 export function makeCar(color: number): THREE.Group {
   const g = new THREE.Group()
   const hex = `#${color.toString(16).padStart(6, "0")}`
-  const paint = sharedMat("car", hex, 0.22, 0.62)
-  const glass = sharedMat("glass", "#9ec9de", 0.08, 0.15)
+  const paint = new THREE.MeshPhysicalMaterial({
+    color: hex,
+    roughness: 0.16,
+    metalness: 0.72,
+    clearcoat: 1,
+    clearcoatRoughness: 0.08,
+    envMapIntensity: 1.4,
+  })
+  const glass = new THREE.MeshPhysicalMaterial({
+    color: "#9ec9de",
+    roughness: 0.05,
+    metalness: 0.1,
+    transmission: 0.35,
+    transparent: true,
+    opacity: 0.85,
+    envMapIntensity: 1.2,
+  })
   const rubber = sharedMat("rubber", "#141414", 0.7, 0.05)
-  const chrome = sharedMat("chrome", "#d5d8dc", 0.25, 0.85)
+  const chrome = sharedMat("chrome", "#d5d8dc", 0.18, 0.92)
   const body = new THREE.Mesh(sharedGeo("car-body", () => new RoundedBoxGeometry(1.78, 0.52, 4.25, 5, 0.16)), paint)
   body.position.set(0, 0.58, 0)
   const cabin = new THREE.Mesh(sharedGeo("car-cabin", () => new RoundedBoxGeometry(1.58, 0.5, 1.85, 4, 0.12)), glass)
@@ -1147,28 +1329,36 @@ export function makePerson(color: string, withScooter: boolean, role = ""): THRE
   hips.position.y = 0.9
   const torso = new THREE.Mesh(sharedGeo("torso", () => new THREE.CapsuleGeometry(0.15, 0.32, 8, 20)), cloth)
   torso.position.y = 1.16
-  const shoulder = new THREE.Mesh(sharedGeo("shoulder", () => new THREE.CapsuleGeometry(0.075, 0.36, 6, 14).rotateZ(Math.PI / 2)), cloth)
+  const jacket = new THREE.Mesh(sharedGeo("jacket", () => new THREE.CapsuleGeometry(0.17, 0.28, 8, 20)), cloth)
+  jacket.position.y = 1.14
+  const collar = new THREE.Mesh(sharedGeo("collar", () => new RoundedBoxGeometry(0.28, 0.06, 0.18, 2, 0.02)), cloth)
+  collar.position.set(0, 1.4, 0.05)
+  const shoulder = new THREE.Mesh(sharedGeo("shoulder", () => new THREE.CapsuleGeometry(0.08, 0.38, 6, 14).rotateZ(Math.PI / 2)), cloth)
   shoulder.position.y = 1.36
   const neck = new THREE.Mesh(sharedGeo("neck", () => new THREE.CylinderGeometry(0.055, 0.065, 0.1, 12)), skin)
   neck.position.y = 1.44
   const headPivot = new THREE.Group()
   headPivot.position.y = 1.52
   headPivot.name = "head"
-  const skull = new THREE.Mesh(sharedGeo("skull", () => new THREE.SphereGeometry(0.125, 28, 22)), skin)
+  const skull = new THREE.Mesh(sharedGeo("skull", () => new THREE.SphereGeometry(0.125, 32, 24)), skin)
   const hairMesh = new THREE.Mesh(sharedGeo("hair", () => new THREE.SphereGeometry(0.138, 24, 18).scale(1.08, 0.95, 1.12)), hairMat)
   hairMesh.position.set(0, 0.045, -0.01)
   const bang = new THREE.Mesh(sharedGeo("bang", () => new THREE.SphereGeometry(0.09, 16, 12).scale(1.3, 0.55, 0.7)), hairMat)
   bang.position.set(0, 0.06, 0.07)
   for (const side of [-1, 1]) {
+    const ear = new THREE.Mesh(sharedGeo("ear", () => new THREE.SphereGeometry(0.03, 10, 8).scale(0.55, 1, 0.7)), skin)
+    ear.position.set(side * 0.12, 0, 0)
     const white = new THREE.Mesh(sharedGeo("eye-w", () => new THREE.SphereGeometry(0.022, 10, 8)), eyeWhite)
     white.position.set(side * 0.04, 0.01, 0.11)
     const dot = new THREE.Mesh(sharedGeo("eye-d", () => new THREE.SphereGeometry(0.01, 8, 6)), pupil)
     dot.position.set(side * 0.04, 0.01, 0.125)
-    headPivot.add(white, dot)
+    headPivot.add(ear, white, dot)
   }
   const nose = new THREE.Mesh(sharedGeo("nose", () => new THREE.SphereGeometry(0.018, 8, 6).scale(0.8, 1.1, 1.2)), skin)
   nose.position.set(0, -0.02, 0.12)
-  headPivot.add(skull, hairMesh, bang, nose)
+  const lip = new THREE.Mesh(sharedGeo("lip", () => new THREE.SphereGeometry(0.03, 8, 6).scale(1.4, 0.35, 0.7)), sharedMat("lip", "#c47a72", 0.45, 0))
+  lip.position.set(0, -0.055, 0.11)
+  headPivot.add(skull, hairMesh, bang, nose, lip)
   if (hash(color + ":long") > 0.62) {
     const long = new THREE.Mesh(sharedGeo("long-hair", () => new THREE.CapsuleGeometry(0.11, 0.18, 4, 12)), hairMat)
     long.position.set(0, -0.08, -0.04)
@@ -1181,7 +1371,7 @@ export function makePerson(color: string, withScooter: boolean, role = ""): THRE
     brim.position.set(0, 0.09, 0.08)
     headPivot.add(cap, brim)
   }
-  rig.add(hips, torso, shoulder, neck, headPivot)
+  rig.add(hips, torso, jacket, collar, shoulder, neck, headPivot)
   g.add(rig)
   if (withScooter) {
     const sco = makeScooter(0x2b3038)

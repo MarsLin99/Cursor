@@ -52,7 +52,7 @@ let playing = false
 let paused = false
 let timeScale = 1
 let cameraYaw = 0.4
-let camDist = 7
+let camDist = 4.6
 let dragging = false
 let lastX = 0
 let bust = 0
@@ -574,9 +574,9 @@ function updateCamera(dt: number) {
       break
     }
   }
-  const height = (player.mode === "drive" ? 5.2 : 4.4) * (0.65 + 0.35 * (used / distWanted))
+  const height = (player.mode === "drive" ? 3.8 : 3.2) * (0.7 + 0.3 * (used / distWanted))
   city.camera.position.set(cx, height, cz)
-  city.camera.lookAt(player.x, 1.2, player.z)
+  city.camera.lookAt(player.x, 1.15, player.z)
 }
 
 function titleCamera(dt: number) {
@@ -630,7 +630,7 @@ function frame(now: number) {
   else if (city) titleCamera(dt)
   if (city) {
     city.update({ sim, player, vehicles, minute: sim.minute })
-    city.renderer.render(city.scene, city.camera)
+    city.draw()
   }
   if (playing) {
     updateLabels()
