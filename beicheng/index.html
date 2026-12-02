@@ -25,9 +25,9 @@
       <div class="poster">
         <p class="eyebrow">臺北・萬華・西門町</p>
         <h1>北城</h1>
-        <p class="tag">每個路人都在過自己的一天。</p>
+        <p class="tag">日子不會停。人會上班、通勤、蓋房子，也會生小孩、長大。</p>
         <p class="blurb">
-          街道依照 OpenStreetMap 的西門町路網重建，不是 Google 街景貼圖。店家會開門、打烊；路人會餓、會翹班、會因為你改變今晚。沒有人沿著同一條路線無限循環。
+          街道依照 OpenStreetMap 的西門町路網重建，不是 Google 街景貼圖。時間一直往前。店會賺錢或收掉，工地會蓋完，沒騎車的人會去轉車。成年人住在一起，會生下新的居民；那個孩子是另一個會餓、會睡、會上學、最後自己上班的人。城裡的一年有八天，一天仍是完整的一天。
         </p>
         <label class="name">你的名字 <input id="name" maxlength="8" value="阿凱" /></label>
         <div class="row">
@@ -37,7 +37,7 @@
         <ul class="keys">
           <li>WASD 移動，滑鼠拖曳看四周</li>
           <li>Shift 跑　E 說話或買東西　F 騎車</li>
-          <li>J 任務　M 地圖　T 附近的人　[ ] 時間快轉</li>
+          <li>J 任務　M 地圖　T 附近的人　[ ] 時間 1、5、20、80 倍</li>
         </ul>
         <p class="legal">地圖資料 © OpenStreetMap 貢獻者。店名來自開放街圖，本作為虛構遊戲，與店家無關。</p>
       </div>
@@ -49,6 +49,7 @@
           <strong>北城</strong>
           <span id="clock"></span>
           <span id="weather"></span>
+          <span id="pop"></span>
           <span id="scale"></span>
         </div>
         <div>
@@ -61,7 +62,7 @@
       <p id="carry"></p>
       <canvas id="mini" width="210" height="210"></canvas>
       <p id="prompt"></p>
-      <p id="help">WASD 移動 · 拖曳視角 · E 互動 · F 騎車 · J 任務 · M 地圖 · T 附近的人 · [ ] 快轉</p>
+      <p id="help">WASD 移動 · 拖曳視角 · E 互動 · F 騎車 · J 任務 · M 地圖 · T 附近的人 · [ ] 快轉 1／5／20／80</p>
       <p class="legal hud-legal">© OpenStreetMap 貢獻者</p>
     </div>
 
@@ -81,6 +82,8 @@
         <div id="journal-list"></div>
         <h3>城裡剛發生</h3>
         <ul id="journal-news"></ul>
+        <h3>這座城自己在過</h3>
+        <ul id="journal-city"></ul>
       </div>
     </section>
 
@@ -100,7 +103,7 @@
     <section id="pause" hidden>
       <div class="panel">
         <h2>暫停</h2>
-        <p>時間停在這一刻。他們的記憶還在。</p>
+        <p>只有你暫停的時候，時間才停。他們的日子、肚子和工地都還記著。</p>
         <button id="resume-play" type="button">繼續</button>
         <button id="to-title" type="button">回到標題（已自動儲存）</button>
       </div>

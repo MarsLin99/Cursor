@@ -1,3 +1,17 @@
+import {
+  careOption,
+  commuteVia,
+  deliverDue,
+  ensureCivic,
+  decideYoung,
+  noteShift,
+  noteSocial,
+  noteSpend,
+  noteTraffic,
+  refreshAges,
+  rollDay,
+  type Civic,
+} from "./life"
 import { findPath, tryMove, type NavGrid } from "./nav"
 import {
   type Agent,
@@ -12,6 +26,9 @@ import {
   hourOf,
   inShift,
   isOpen,
+  isRush,
+  isWeekend,
+  livedYears,
   minuteOf,
 } from "./types"
 
@@ -31,6 +48,8 @@ export interface Sim {
   arguments: { a: string; b: string; t: number }[]
   player: { x: number; z: number; name: string }
   mark: number
+  civic?: Civic
+  traffic?: number
 }
 
 export function placeById(sim: Sim, id: string | null | undefined): Place | undefined {
@@ -110,6 +129,8 @@ function blankGoal(
 }
 
 export function decide(a: Agent, sim: Sim): Goal {
+  const young = decideYoung(a, sim)
+  if (young) return young
   const minute = sim.minute
   const hour = hourOf(minute)
   const day = dayOf(minute)
@@ -173,18 +194,40 @@ export function decide(a: Agent, sim: Sim): Goal {
     consider(s + noise("eat" + p.id), blankGoal("eat", `去${p.name}吃東西`, p.x, p.z, 26, p.id))
   }
 
+  if (a.role === "外送員" && (inShift(hour, a.shift) || (hour >= 11 && hour < 20))) {
+    const drop = nearest(sim.places, a.x, a.z, 4, (p) => p.cat === "food" && isOpen(p, minute) && !p.shut)
+    const pick = drop[Math.floor(hash(`${a.id}:${day}:${Math.floor(minute / 25)}:dl`) * drop.length)]
+    if (pick) {
+      consider(1.32 - a.needs.hunger * 0.35, blankGoal("deliver", `送一單到${pick.name}一帶`, pick.x, pick.z, 16, pick.id))
+    }
+  }
+
   if (a.jobPlaceId && a.shift) {
     const job = placeById(sim, a.jobPlaceId)
-    if (job) {
+    if (job && !job.shut) {
       const worked = a.memory.filter((m) => m.kind === "work" && m.day === day).length
       let s = (inShift(hour, a.shift) ? 1.18 : -0.4) - a.needs.hunger * 0.42 - a.needs.fatigue * 0.9
       if (a.money < 220) s += 0.32
       if (a.money > 2200) s -= 0.18
       s -= Math.min(0.4, worked * 0.04)
+      if (job.cat === "site" && !isOpen(job, minute)) s -= 2.2
+      if (isWeekend(minute) && job.cat !== "food" && job.cat !== "convenience" && job.cat !== "police" && a.role !== "警察" && job.cat !== "site") {
+        s -= 0.9
+      }
       if (sim.raining) s += 0.08
-      consider(s + noise("work"), blankGoal("work", `在${job.name}上班`, job.x, job.z, 40, job.id))
+      const shift = blankGoal("work", job.cat === "site" ? `到${job.name}施工` : `在${job.name}上班`, job.x, job.z, 40, job.id)
+      const via = commuteVia(sim, a, job)
+      if (via) {
+        shift.viaX = via.x
+        shift.viaZ = via.z
+        shift.label = `先去轉車，再去${job.name}`
+      }
+      consider(s + noise("work"), shift)
     }
   }
+
+  const care = careOption(a, sim)
+  if (care) consider(care.score, care.goal)
 
   const toilet = nearest(sim.places, a.x, a.z, 1, (p) => p.cat === "convenience" || p.cat === "home")[0]
   const tx = toilet?.x ?? hx
@@ -256,6 +299,7 @@ function finishGoal(sim: Sim, a: Agent) {
   if (goal.kind === "eat") {
     if (place && place.cat !== "home" && place.price > 0 && a.money >= place.price) {
       a.money -= place.price
+      noteSpend(place, place.price)
       a.needs.hunger = 0.14
       pushMemory(a, sim.minute, "ate", `在${place.name}吃了東西，花了${place.price}元。`, { placeId: place.id })
       if (a.story) headline(sim, `${a.name}在${place.name}吃了東西。`)
@@ -267,18 +311,42 @@ function finishGoal(sim: Sim, a: Agent) {
     a.needs.fatigue = Math.max(0.08, a.needs.fatigue - 0.55)
     pushMemory(a, sim.minute, "sleep", "睡了一覺。")
   } else if (goal.kind === "work" && place) {
-    const pay = 85
+    const pay = place.cat === "site" ? 110 : 85
     a.money += pay
     a.needs.fatigue = clamp(a.needs.fatigue + 0.06)
+    noteShift(sim, a, place)
     pushMemory(a, sim.minute, "work", `在${place.name}上了一陣班，進帳${pay}元。`, { placeId: place.id })
+  } else if (goal.kind === "deliver" && place) {
+    const pay = 70
+    a.money += pay
+    noteSpend(place, 35)
+    a.needs.fatigue = clamp(a.needs.fatigue + 0.04)
+    pushMemory(a, sim.minute, "deliver", `送了一單到${place.name}一帶，進帳${pay}元。`, { placeId: place.id })
+  } else if (goal.kind === "study" && place) {
+    a.needs.fun = clamp(a.needs.fun - 0.12)
+    a.needs.fatigue = clamp(a.needs.fatigue + 0.05)
+    pushMemory(a, sim.minute, "study", `在${place.name}上了一陣課。`, { placeId: place.id })
+  } else if (goal.kind === "care") {
+    const child = goal.otherId ? agentById(sim, goal.otherId) : undefined
+    if (child) {
+      child.needs.hunger = Math.min(child.needs.hunger, 0.22)
+      child.needs.social = clamp(child.needs.social - 0.3)
+      pushMemory(a, sim.minute, "care", `顧了${child.name}一下。`, { otherId: child.id })
+      pushMemory(child, sim.minute, "care", `${a.name}來陪我。`, { otherId: a.id })
+    }
+    a.needs.fatigue = clamp(a.needs.fatigue + 0.04)
+  } else if (goal.kind === "accompany") {
+    a.needs.social = clamp(a.needs.social - 0.15)
   } else if (goal.kind === "shop" && place) {
     const cost = Math.min(a.money, Math.max(30, Math.round(place.price * 0.25)))
     a.money -= cost
+    noteSpend(place, cost)
     a.needs.fun = clamp(a.needs.fun - 0.22)
     pushMemory(a, sim.minute, "shop", `在${place.name}逛了一下，花了${cost}元。`, { placeId: place.id })
   } else if (goal.kind === "fun" && place) {
     if (a.money >= place.price) {
       a.money -= place.price
+      noteSpend(place, place.price)
       a.needs.fun = 0.12
       pushMemory(a, sim.minute, "fun", `在${place.name}待了一陣子。`, { placeId: place.id })
       if (a.story) headline(sim, `${a.name}去了${place.name}。`)
@@ -292,6 +360,7 @@ function finishGoal(sim: Sim, a: Agent) {
     const other = goal.otherId ? agentById(sim, goal.otherId) : undefined
     if (other) {
       a.relations[other.id] = (a.relations[other.id] ?? 0) + 6
+      noteSocial(sim, a, other)
       pushMemory(a, sim.minute, "social", `跟${other.name}聊了一會兒。`, { otherId: other.id })
     }
   } else if (goal.kind === "wander" && place) {
@@ -310,11 +379,22 @@ function finishGoal(sim: Sim, a: Agent) {
 function ensurePath(sim: Sim, a: Agent) {
   const goal = a.goal
   if (!goal || goal.stage !== "go" || goal.path.length > 0) return
-  if (dist(a, goal) < 3.2) {
+  let tx = goal.x
+  let tz = goal.z
+  if (goal.viaX !== undefined && goal.viaZ !== undefined) {
+    if (Math.hypot(a.x - goal.viaX, a.z - goal.viaZ) < 4.2) {
+      goal.viaX = undefined
+      goal.viaZ = undefined
+    } else {
+      tx = goal.viaX
+      tz = goal.viaZ
+    }
+  }
+  if (Math.hypot(a.x - tx, a.z - tz) < 3.2 && tx === goal.x && tz === goal.z) {
     goal.stage = "do"
     return
   }
-  const path = findPath(sim.nav, a.x, a.z, goal.x, goal.z)
+  const path = findPath(sim.nav, a.x, a.z, tx, tz)
   if (!path) {
     pushMemory(a, sim.minute, "blocked", `想去「${goal.label}」，但這條路走不通。`)
     a.goal = null
@@ -332,8 +412,19 @@ function moveAgent(sim: Sim, a: Agent, dt: number) {
     return
   }
   const remain = dist(a, goal)
-  a.riding = goal.kind !== "follow" && a.hasScooter && !sim.raining && remain > 75
-  const mpm = goal.kind === "follow" ? 96 : a.riding ? 72 : 22
+  const grown = livedYears(a.bornMinute, a.age, sim.minute) >= 18
+  a.riding =
+    grown &&
+    goal.kind !== "follow" &&
+    goal.kind !== "accompany" &&
+    goal.kind !== "care" &&
+    a.hasScooter &&
+    !sim.raining &&
+    remain > 75
+  const congestion = (sim.traffic ?? 0) > 10 ? 0.62 : (sim.traffic ?? 0) > 6 ? 0.8 : 1
+  const rush = isRush(sim.minute) ? 0.78 : 1
+  const mpm =
+    goal.kind === "follow" || goal.kind === "accompany" ? (grown ? 78 : 16) : a.riding ? 72 * congestion * rush : (grown ? 22 : 14) * rush
   let budget = mpm * dt
   const beforeX = a.x
   const beforeZ = a.z
@@ -373,7 +464,7 @@ function moveAgent(sim: Sim, a: Agent, dt: number) {
 function trackMovingTarget(sim: Sim, a: Agent) {
   const goal = a.goal
   if (!goal) return
-  if (goal.kind !== "follow" && goal.kind !== "pursue" && goal.kind !== "social") return
+  if (goal.kind !== "follow" && goal.kind !== "pursue" && goal.kind !== "social" && goal.kind !== "accompany" && goal.kind !== "care") return
   let tx = goal.x
   let tz = goal.z
   if (goal.kind === "follow" || goal.kind === "pursue") {
@@ -410,7 +501,7 @@ function maybeInterrupt(sim: Sim, a: Agent) {
 
 function noteSkippedWork(sim: Sim, a: Agent, goal: Goal) {
   if (!a.jobPlaceId || !inShift(hourOf(sim.minute), a.shift)) return
-  if (goal.kind === "work" || goal.kind === "wait" || goal.kind === "follow") return
+  if (goal.kind === "work" || goal.kind === "wait" || goal.kind === "follow" || goal.kind === "deliver" || goal.kind === "care" || goal.kind === "study") return
   const recent = a.memory.some((m) => m.kind === "skip" && sim.minute - m.t < 50)
   if (recent) return
   const job = placeById(sim, a.jobPlaceId)
@@ -481,6 +572,9 @@ function socialize(sim: Sim) {
 
 export function stepMinutes(sim: Sim, dt: number) {
   if (dt <= 0) return
+  ensureCivic(sim)
+  sim.traffic = sim.agents.filter((a) => a.riding).length
+  noteTraffic(sim)
   const wasRain = sim.raining
   sim.raining = rainAt(sim.minute)
   if (sim.raining && !wasRain) headline(sim, "西門町開始下雨，騎樓底下的人變多了。")
@@ -539,8 +633,10 @@ export function stepMinutes(sim: Sim, dt: number) {
   sim.minute += dt
   if (dayOf(sim.minute) !== prevDay) {
     for (const a of sim.agents) a.flags.argued = []
-    headline(sim, "午夜過了，西門町換了一天。")
+    rollDay(sim)
   }
+  deliverDue(sim)
+  refreshAges(sim)
   sim.alert = Math.max(0, sim.alert - 0.012 * dt)
 }
 

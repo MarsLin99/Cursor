@@ -1,4 +1,5 @@
 import { memoryLines, mood, talkContent } from "./dialogue"
+import { cityLines, ensureCivic, normalizeAgent } from "./life"
 import { decodeNav, circleBlocked, nearestFree, tryMove } from "./nav"
 import {
   applyChoice,
@@ -20,6 +21,7 @@ import {
   type GameMap,
   type Place,
   type Player,
+  ageText,
   dist,
   formatClock,
   hourOf,
@@ -87,13 +89,15 @@ function uiOpen(): boolean {
 
 function snapshot() {
   return {
-    v: 1,
+    v: 2,
     minute: sim.minute,
     alert: sim.alert,
     headlines: sim.headlines,
     arguments: sim.arguments,
     mark: sim.mark,
     agents: sim.agents,
+    places: sim.places,
+    civic: sim.civic ?? null,
     player,
     vehicles,
     missions,
@@ -110,7 +114,7 @@ function readSave(): ReturnType<typeof snapshot> | null {
   if (!raw) return null
   try {
     const data = JSON.parse(raw) as ReturnType<typeof snapshot>
-    if (data.v !== 1 || !data.agents || !data.player) return null
+    if ((data.v !== 1 && data.v !== 2) || !data.agents || !data.player) return null
     return data
   } catch {
     return null
@@ -188,6 +192,8 @@ function updatePrompt() {
 
 function updateHud() {
   $("clock").textContent = formatClock(sim.minute)
+  const pregnant = sim.agents.filter((a) => a.pregnantUntil != null).length
+  $("pop").textContent = `人口 ${sim.agents.length}${pregnant ? `・孕 ${pregnant}` : ""}`
   const hour = hourOf(sim.minute)
   $("weather").textContent = sim.raining ? "下雨" : hour >= 17.3 || hour < 5.5 ? "夜" : hour >= 16.1 ? "傍晚" : "白天"
   $("scale").textContent = timeScale === 1 ? "" : `時間 ×${timeScale}`
@@ -366,6 +372,13 @@ function openJournal() {
     li.textContent = line
     news.appendChild(li)
   }
+  const cityNews = $("journal-city")
+  cityNews.replaceChildren()
+  for (const line of cityLines(sim)) {
+    const li = document.createElement("li")
+    li.textContent = line
+    cityNews.appendChild(li)
+  }
   journal.hidden = false
 }
 
@@ -379,7 +392,7 @@ function openPeople() {
     const titleEl = document.createElement("strong")
     titleEl.textContent = `${a.name}　${mood(a)}　${Math.round(dist(player, a))} 公尺`
     const p = document.createElement("p")
-    p.textContent = `${a.role}。${a.goal?.label ?? "正在決定下一件事。"}`
+    p.textContent = `${ageText(a.bornMinute, a.age, sim.minute)}，${a.role}。${a.goal?.label ?? "正在決定下一件事。"}`
     div.append(titleEl, p)
     list.appendChild(div)
   }
@@ -576,6 +589,7 @@ function titleCamera(dt: number) {
 }
 
 let last = performance.now()
+let heard = 0
 function frame(now: number) {
   const dt = Math.min(0.05, (now - last) / 1000)
   last = now
@@ -604,6 +618,13 @@ function frame(now: number) {
       writeSave()
     }
     updateHud()
+    if (sim.headlines.length > heard) {
+      const fresh = sim.headlines.slice(heard)
+      heard = sim.headlines.length
+      for (const line of fresh) {
+        if (/出生|懷孕|上學|成年|退休|落成|開工|收了|住在一起|滿一歲|啟用/.test(line)) toast(line)
+      }
+    }
   }
   if (playing) updateCamera(dt)
   else if (city) titleCamera(dt)
@@ -632,6 +653,10 @@ function applyState(data: ReturnType<typeof snapshot>) {
   sim.arguments = data.arguments.slice()
   sim.mark = data.mark
   sim.agents = data.agents
+  for (const a of sim.agents) normalizeAgent(a)
+  if (data.places) sim.places = data.places
+  if (data.civic) sim.civic = data.civic
+  ensureCivic(sim)
   player = data.player
   vehicles = data.vehicles
   missions = data.missions
@@ -639,6 +664,7 @@ function applyState(data: ReturnType<typeof snapshot>) {
   sim.player.x = player.x
   sim.player.z = player.z
   sim.player.name = player.name
+  heard = sim.headlines.length
 }
 
 function begin(saved: ReturnType<typeof snapshot> | null) {
@@ -666,8 +692,8 @@ function bind() {
     if (event.code === "KeyM") mapfull.hidden = !mapfull.hidden
     if (event.code === "KeyT") people.hidden ? openPeople() : (people.hidden = true)
     if (event.code === "KeyH" && player.mode === "drive") hornNear(sim, player.x, player.z)
-    if (event.code === "BracketRight") timeScale = timeScale === 1 ? 3 : timeScale === 3 ? 8 : 1
-    if (event.code === "BracketLeft") timeScale = timeScale === 8 ? 3 : timeScale === 3 ? 1 : 8
+    if (event.code === "BracketRight") timeScale = timeScale === 1 ? 5 : timeScale === 5 ? 20 : timeScale === 20 ? 80 : 1
+    if (event.code === "BracketLeft") timeScale = timeScale === 80 ? 20 : timeScale === 20 ? 5 : timeScale === 5 ? 1 : 80
     if (event.code === "Escape") {
       if (!talk.hidden) talk.hidden = true
       else if (!journal.hidden) journal.hidden = true
@@ -806,6 +832,7 @@ async function boot() {
     player: { x: map.spawn.x, z: map.spawn.z, name: "阿凱" },
     mark: -1,
   }
+  ensureCivic(sim)
   await runCatchUp(sim, CATCHUP_FROM, START_MINUTE, (ratio) => {
     showLoading("路人正在過今天，沒有人走固定路線…", 0.15 + ratio * 0.7)
   })

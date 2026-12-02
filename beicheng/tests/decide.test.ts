@@ -1,6 +1,6 @@
 import { makeOpenNav } from "../src/nav.ts"
 import { decide, stepMinutes, type Sim } from "../src/sim.ts"
-import type { Agent, Place } from "../src/types.ts"
+import { DAYS_PER_YEAR, type Agent, type Place } from "../src/types.ts"
 
 function place(partial: Partial<Place> & Pick<Place, "id" | "name" | "cat">): Place {
   return { x: 0, z: 0, price: 80, ...partial }
@@ -28,6 +28,14 @@ function agent(partial: Partial<Agent> & Pick<Agent, "id" | "name">): Agent {
     riding: false,
     color: "#fff",
     story: false,
+    sex: "m",
+    bornMinute: -30 * DAYS_PER_YEAR * 1440,
+    partnerId: null,
+    parentIds: [],
+    childIds: [],
+    pregnantUntil: null,
+    conceiveAfter: 0,
+    lifeLog: [],
     ...partial,
   }
 }

@@ -1,7 +1,7 @@
 import type { NavGrid } from "./nav"
 import { nearestFree } from "./nav"
 import type { Agent, GameMap, Place } from "./types"
-import { hash, tagPrice } from "./types"
+import { DAYS_PER_YEAR, hash, tagPrice } from "./types"
 
 const LIN = "npc-lin"
 const CHEN = "npc-chen"
@@ -65,6 +65,14 @@ function baseAgent(partial: Pick<Agent, "id" | "name" | "age" | "role" | "color"
     hasScooter: partial.hasScooter ?? hash(partial.id + ":sc") > 0.42,
     riding: false,
     story: partial.story ?? false,
+    sex: partial.sex ?? (hash(partial.id + ":sex") > 0.5 ? "m" : "f"),
+    bornMinute: partial.bornMinute ?? -Math.max(0, partial.age) * DAYS_PER_YEAR * 1440,
+    partnerId: partial.partnerId ?? null,
+    parentIds: partial.parentIds ?? [],
+    childIds: partial.childIds ?? [],
+    pregnantUntil: partial.pregnantUntil ?? null,
+    conceiveAfter: partial.conceiveAfter ?? 0,
+    lifeLog: partial.lifeLog ?? [],
     ...partial,
   }
 }
@@ -96,6 +104,7 @@ export function buildPopulation(places: Place[], homes: Place[]): Agent[] {
       role: "雜誌編輯",
       color: "#ff4d6d",
       story: true,
+      sex: "f",
       jobPlaceId: eslite?.id ?? null,
       shift: [11, 20.5],
       favoritePlaceId: azong?.id ?? null,
@@ -113,6 +122,7 @@ export function buildPopulation(places: Place[], homes: Place[]): Agent[] {
       role: "影城工讀",
       color: "#4d7cff",
       story: true,
+      sex: "m",
       jobPlaceId: cinema?.id ?? null,
       shift: [12, 22],
       hasScooter: true,
@@ -129,6 +139,7 @@ export function buildPopulation(places: Place[], homes: Place[]): Agent[] {
       role: "大學生",
       color: "#ffd166",
       story: true,
+      sex: "f",
       jobPlaceId: eslite?.id ?? null,
       shift: [9, 12],
       hasScooter: false,
@@ -145,6 +156,7 @@ export function buildPopulation(places: Place[], homes: Place[]): Agent[] {
       role: "滷味老闆",
       color: "#e07a3d",
       story: true,
+      sex: "m",
       jobPlaceId: laotian?.id ?? null,
       shift: [16, 23.5],
       favoritePlaceId: laotian?.id ?? null,
@@ -162,6 +174,7 @@ export function buildPopulation(places: Place[], homes: Place[]): Agent[] {
       role: "麵店員工",
       color: "#c77dff",
       story: true,
+      sex: "f",
       jobPlaceId: azong?.id ?? null,
       shift: [11, 21.5],
       favoritePlaceId: azong?.id ?? null,
@@ -207,6 +220,22 @@ export function buildPopulation(places: Place[], homes: Place[]): Agent[] {
 
   const colors = ["#7bdff2", "#b2f7ef", "#f1c0e8", "#cfbaf0", "#a3c4f3", "#90dbf4", "#98f5e1", "#fde4cf", "#ffcfd2", "#fbf8cc", "#b9fbc0", "#8eecf5"]
   const agents: Agent[] = [lin, chen, zhou, gao, wu]
+  const femaleNames = new Set([
+    "李佩琪",
+    "黃品妍",
+    "鄭雅筑",
+    "林可恩",
+    "王小菲",
+    "朴智恩",
+    "郭美惠",
+    "楊淑芬",
+    "曹心妤",
+    "何品萱",
+    "范家寧",
+    "溫蒂",
+    "白冰",
+    "宋雨桐",
+  ])
   named.forEach((spec, i) => {
     const home = spec.job === "hotel" ? (hotels[i % Math.max(1, hotels.length)] ?? homeAt(i)) : homeAt(i + 4)
     let job: Place | undefined
@@ -221,6 +250,7 @@ export function buildPopulation(places: Place[], homes: Place[]): Agent[] {
         name: spec.name,
         age: spec.age,
         role: spec.role,
+        sex: femaleNames.has(spec.name) ? "f" : "m",
         color: spec.job === "police" ? "#1d4e89" : colors[i % colors.length],
         story: false,
         jobPlaceId: spec.shift ? (job?.id ?? null) : null,
@@ -255,5 +285,33 @@ export function buildPopulation(places: Place[], homes: Place[]): Agent[] {
   if (station && zhou) {
     zhou.memory[0].text = "早上從旅館出來，想在西門町晃到捷運末班。"
   }
+  seedFamilies(agents)
   return agents
+}
+
+function couple(agents: Agent[], aName: string, bName: string, pregnant: boolean) {
+  const a = agents.find((item) => item.name === aName)
+  const b = agents.find((item) => item.name === bName)
+  if (!a || !b) return
+  a.sex = "m"
+  b.sex = "f"
+  a.partnerId = b.id
+  b.partnerId = a.id
+  a.homeId = b.homeId
+  a.x = b.x
+  a.z = b.z
+  a.relations[b.id] = 36
+  b.relations[a.id] = 36
+  a.lifeLog.push(`跟${b.name}住在一起。`)
+  b.lifeLog.push(`跟${a.name}住在一起。`)
+  if (pregnant) {
+    b.pregnantUntil = 1 * 1440 + 11 * 60
+    b.lifeLog.push("懷孕了，預產期就在明天中午前後。")
+    a.lifeLog.push(`${b.name}懷孕了，預產期就在明天中午前後。`)
+  }
+}
+
+function seedFamilies(agents: Agent[]) {
+  couple(agents, "許家豪", "鄭雅筑", true)
+  couple(agents, "賴俊宇", "范家寧", false)
 }

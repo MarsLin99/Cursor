@@ -7,7 +7,7 @@
     "dev": "vite --host 127.0.0.1 --port 5174 --strictPort",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1 --port 5174 --strictPort",
-    "test": "tsx tests/decide.test.ts",
+    "test": "tsx tests/decide.test.ts && tsx tests/life.test.ts",
     "map": "python3 scripts/build_map.py"
   },
   "dependencies": {

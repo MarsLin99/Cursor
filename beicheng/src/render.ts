@@ -3,7 +3,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js"
 import { circleBlocked, type NavGrid } from "./nav"
 import type { Sim } from "./sim"
 import type { Agent, GameMap, Player } from "./types"
-import { hourOf } from "./types"
+import { hourOf, livedYears } from "./types"
 
 export interface Vehicle {
   id: string
@@ -363,8 +363,11 @@ export function createCity(canvas: HTMLCanvasElement, map: GameMap, agents: Agen
   }
 
   const people = new Map<string, THREE.Group>()
+  const grown = new Map<string, THREE.Object3D>()
   for (const a of agents) {
-    const g = makePerson(a.color, a.hasScooter || a.role === "警察")
+    const sco = a.hasScooter || a.role === "警察"
+    const g = makePerson(a.color, sco)
+    g.userData.sco = sco
     g.position.set(a.x, 0, a.z)
     scene.add(g)
     people.set(a.id, g)
@@ -422,8 +425,18 @@ export function createCity(canvas: HTMLCanvasElement, map: GameMap, agents: Agen
     renderer.toneMappingExposure = night ? 1.15 : 1.0
 
     for (const a of state.sim.agents) {
-      const g = people.get(a.id)
-      if (!g) continue
+      const sco = a.hasScooter || a.role === "警察"
+      let g = people.get(a.id)
+      if (!g || Boolean(g.userData.sco) !== sco) {
+        if (g) scene.remove(g)
+        g = makePerson(a.color, sco)
+        g.userData.sco = sco
+        scene.add(g)
+        people.set(a.id, g)
+      }
+      const y = livedYears(a.bornMinute, a.age, state.minute)
+      const s = y < 1 ? 0.46 : y < 3 ? 0.58 : y < 6 ? 0.68 : y < 13 ? 0.8 : y < 18 ? 0.92 : 1
+      g.scale.set(s, s, s)
       const moving = a.goal?.stage === "go"
       const bob = moving ? Math.sin(clock * (a.riding ? 18 : 10) + a.x) * 0.04 : 0
       g.position.set(a.x, bob, a.z)
@@ -434,6 +447,34 @@ export function createCity(canvas: HTMLCanvasElement, map: GameMap, agents: Agen
         g.children[0].position.y = a.riding ? 1.15 : 0.86
         g.children[1].position.y = a.riding ? 1.68 : 1.4
       }
+    }
+
+    for (const p of state.sim.places) {
+      if (!p.id.startsWith("site-") && !p.id.startsWith("built-")) continue
+      const key = `${p.cat}:${p.labor ?? 0}:${p.shut ? 1 : 0}`
+      const prev = grown.get(p.id)
+      if (prev?.userData.key === key) continue
+      if (prev) scene.remove(prev)
+      if (p.cat === "site" && p.shut) {
+        grown.delete(p.id)
+        continue
+      }
+      const h = p.cat === "site" ? 2.4 + (p.labor ?? 0) * 0.55 : p.cat === "home" ? 9 : p.cat === "landmark" ? 2.6 : 5.5
+      const color = p.cat === "site" ? 0xc4a574 : p.cat === "home" ? 0xd7c4a3 : p.cat === "landmark" ? 0xf0d78c : 0xff8fab
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(p.cat === "home" ? 4.2 : 3.2, h, p.cat === "home" ? 4.2 : 3.2),
+        new THREE.MeshStandardMaterial({ color, roughness: 0.82 }),
+      )
+      mesh.position.set(p.x, h / 2, p.z)
+      mesh.userData.key = key
+      if (p.cat !== "site") {
+        const accent = p.cat === "home" ? "#d7c4a3" : p.cat === "landmark" ? "#f0d78c" : "#ff8fab"
+        const sprite = signSprite(p.name, accent)
+        sprite.position.set(0, h / 2 + 1.6, 0)
+        mesh.add(sprite)
+      }
+      scene.add(mesh)
+      grown.set(p.id, mesh)
     }
 
     const driven = state.player.vehicleId

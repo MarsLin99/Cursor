@@ -347,7 +347,11 @@ export function considerSideJob(sim: Sim, list: Mission[]): string | null {
   const hungry = sim.agents.find(
     (a) =>
       !a.story &&
+      a.age >= 18 &&
       a.role !== "警察" &&
+      a.role !== "嬰兒" &&
+      a.role !== "幼兒" &&
+      a.role !== "學童" &&
       a.needs.hunger > 0.68 &&
       a.needs.hunger < 0.9 &&
       a.money > 90 &&

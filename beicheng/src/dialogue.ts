@@ -2,7 +2,7 @@ import type { Mission } from "./missions"
 import { STORY } from "./population"
 import { agentById, placeById, type Sim } from "./sim"
 import type { Agent, Player } from "./types"
-import { hourOf } from "./types"
+import { ageText, hourOf, livedYears } from "./types"
 
 export interface Choice {
   id: string
@@ -21,6 +21,10 @@ export function mood(a: Agent): string {
 }
 
 export function spokenLine(a: Agent, sim: Sim): string {
+  const age = livedYears(a.bornMinute, a.age, sim.minute)
+  if (age < 1) return "呀……還不會說話。我會餓、會睏，也記得誰來抱過我。"
+  if (age < 6) return a.goal?.label ? `我現在要${a.goal.label}。我有自己的事。` : "我要在家附近玩，不是跟著別人的路線走。"
+  if (age < 18 && a.goal?.kind === "study") return "我在上學。放學以後的時間才是我自己的。"
   const rel = a.relations.player ?? 0
   const hurt = [...a.memory].reverse().find((m) => m.kind === "hurt")
   if (hurt && sim.minute - hurt.t < 180) return `你剛剛撞到我。我叫${a.name}，這筆我記著。`
@@ -31,7 +35,13 @@ export function spokenLine(a: Agent, sim: Sim): string {
   const goal = a.goal
   const place = goal?.placeId ? placeById(sim, goal.placeId) : undefined
   if (goal?.kind === "eat") return place ? `我現在只想去${place.name}。別在這時候找我聊天。` : "我要去找東西吃。"
-  if (goal?.kind === "work") return place ? `我在${place.name}上班，今天的班是我自己排的，不是在原地循環。` : "我在上班。"
+  if (goal?.kind === "work") {
+    if (place?.cat === "site") return `我在${place.name}做事。這座城是一天一天蓋起來的。`
+    return place ? `我在${place.name}上班，今天的班是我自己排的，不是在原地循環。` : "我在上班。"
+  }
+  if (goal?.kind === "deliver") return "我在送單，下一家不一定是同一間。"
+  if (goal?.kind === "care") return "小孩在叫我，我先顧孩子。"
+  if (goal?.kind === "accompany") return "我跟著家裡的人，但肚子餓了我會自己吵。"
   if (goal?.kind === "sleep") return "我累了，準備回家睡。今天發生的事我還記得。"
   if (goal?.kind === "social" && goal.otherId) {
     const other = agentById(sim, goal.otherId)
@@ -58,10 +68,24 @@ export function talkContent(
   a: Agent,
 ): { lines: string[]; choices: Choice[] } {
   const lines = [
-    `${a.name}　${a.age} 歲　${a.role}`,
+    `${a.name}　${ageText(a.bornMinute, a.age, sim.minute)}　${a.role}`,
     spokenLine(a, sim),
     a.goal ? `此刻的決定：${a.goal.label}` : "此刻還沒決定下一件事。",
   ]
+  if (a.pregnantUntil != null && a.pregnantUntil > sim.minute) {
+    const days = Math.max(1, Math.ceil((a.pregnantUntil - sim.minute) / 1440))
+    lines.push(`懷孕中，大約 ${days} 天後生產。生下來的孩子會是另一個居民。`)
+  }
+  const partner = a.partnerId ? sim.agents.find((item) => item.id === a.partnerId) : undefined
+  if (partner) lines.push(`跟${partner.name}住在一起。`)
+  if (a.childIds.length) {
+    const kids = a.childIds
+      .map((id) => sim.agents.find((item) => item.id === id)?.name)
+      .filter(Boolean)
+      .join("、")
+    if (kids) lines.push(`孩子：${kids}。`)
+  }
+  if (a.lifeLog.length) lines.push(a.lifeLog.at(-1) ?? "")
   const known = a.memory.filter((m) => m.kind === "player" || m.kind === "hurt" || m.text.includes(player.name))
   if (known.length) lines.push(`關於你：${known.at(-1)?.text}`)
 

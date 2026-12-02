@@ -2,6 +2,12 @@ export const START_MINUTE = 17 * 60 + 40
 export const CATCHUP_FROM = 8 * 60
 /** 現實 1 秒等於遊戲內 15 秒。一小時約四分鐘。 */
 export const GAME_SEC_PER_REAL = 15
+/**
+ * 城裡的一年有八天，每天仍是完整的 24 小時。
+ * 懷孕六天，對應九個月。這樣日子會一直往前，人也看得到長大。
+ */
+export const DAYS_PER_YEAR = 8
+export const PREGNANCY_DAYS = 6
 
 export type PlaceCat =
   | "food"
@@ -16,6 +22,8 @@ export type PlaceCat =
   | "bank"
   | "landmark"
   | "home"
+  | "school"
+  | "site"
 
 export interface Place {
   id: string
@@ -24,6 +32,12 @@ export interface Place {
   x: number
   z: number
   price: number
+  shut?: boolean
+  till?: number
+  visits?: number
+  labor?: number
+  need?: number
+  project?: "shop" | "home" | "stop"
 }
 
 export interface Memory {
@@ -48,6 +62,10 @@ export type GoalKind =
   | "flee"
   | "pursue"
   | "follow"
+  | "accompany"
+  | "care"
+  | "study"
+  | "deliver"
 
 export interface Goal {
   kind: GoalKind
@@ -63,6 +81,8 @@ export interface Goal {
   anchorX: number
   anchorZ: number
   stuck: number
+  viaX?: number
+  viaZ?: number
 }
 
 export interface Agent {
@@ -94,6 +114,14 @@ export interface Agent {
   riding: boolean
   color: string
   story: boolean
+  sex: "f" | "m"
+  bornMinute: number
+  partnerId: string | null
+  parentIds: string[]
+  childIds: string[]
+  pregnantUntil: number | null
+  conceiveAfter: number
+  lifeLog: string[]
 }
 
 export interface Player {
@@ -166,13 +194,39 @@ export function hourOf(minute: number): number {
   return minuteOf(minute) / 60
 }
 
+export function yearOf(minute: number): number {
+  return Math.floor(dayOf(minute) / DAYS_PER_YEAR) + 1
+}
+
 export function formatClock(minute: number): string {
   const day = dayOf(minute)
   const m = minuteOf(minute)
   const h = Math.floor(m / 60)
   const min = Math.floor(m % 60)
   const week = ["週三", "週四", "週五", "週六", "週日", "週一", "週二"][day % 7]
-  return `${week} ${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`
+  return `第${yearOf(minute)}年 ${week} ${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`
+}
+
+export function isWeekend(minute: number): boolean {
+  const w = dayOf(minute) % 7
+  return w === 3 || w === 4
+}
+
+export function isRush(minute: number): boolean {
+  const h = hourOf(minute)
+  return (h >= 7.4 && h < 9.4) || (h >= 17.2 && h < 19.3)
+}
+
+export function livedYears(bornMinute: number | undefined, age: number, minute: number): number {
+  if (bornMinute === undefined) return age
+  return Math.max(0, (minute - bornMinute) / (DAYS_PER_YEAR * 1440))
+}
+
+export function ageText(bornMinute: number | undefined, age: number, minute: number): string {
+  const y = livedYears(bornMinute, age, minute)
+  const months = Math.floor(y * 12)
+  if (months < 24) return `${months} 個月`
+  return `${Math.floor(y)} 歲`
 }
 
 export function tagPrice(p: { id: string; name: string; cat: PlaceCat }): number {
@@ -187,7 +241,10 @@ export function tagPrice(p: { id: string; name: string; cat: PlaceCat }): number
 }
 
 export function isOpen(p: Place, minute: number): boolean {
+  if (p.shut) return false
   const h = hourOf(minute)
+  if (p.cat === "site") return h >= 8 && h < 17 && dayOf(minute) % 7 !== 4
+  if (p.cat === "school") return !isWeekend(minute) && h >= 7.5 && h < 16.5
   if (p.name.includes("阿宗") || p.name.includes("老天祿") || p.name.includes("楊桃冰")) {
     return h >= 11 && (h < 23.5 || h < 0.5)
   }
