@@ -1,6 +1,16 @@
+import { createSoundEngine } from "./audio"
 import { memoryLines, mood, talkContent } from "./dialogue"
 import { cityLines, ensureCivic, normalizeAgent } from "./life"
 import { decodeNav, circleBlocked, nearestFree, tryMove } from "./nav"
+import {
+  buildPhysicsWorld,
+  ensureVehiclePhysics,
+  initVehiclePhysics,
+  moveWalkerPhysics,
+  resolveVehiclePedestrians,
+  stepVehicles,
+  type PhysicsWorld,
+} from "./physics"
 import {
   applyChoice,
   buyAt,
@@ -45,6 +55,8 @@ const joy = { x: 0, y: 0, active: false }
 let map: GameMap
 let sim: Sim
 let city: City
+let physics: PhysicsWorld
+const sound = createSoundEngine()
 let player: Player
 let vehicles: Vehicle[] = []
 let missions: Mission[] = []
@@ -53,6 +65,7 @@ let paused = false
 let timeScale = 1
 let cameraYaw = 0.0
 let camDist = 4.2
+let camShake = 0
 let dragging = false
 let lastX = 0
 let bust = 0
@@ -165,7 +178,7 @@ function nearestVehicle(max = 4.6): Vehicle | null {
 function updatePrompt() {
   const prompt = $("prompt")
   if (player.mode === "drive") {
-    prompt.textContent = player.speed > 1 ? "F 下車　H 按喇叭" : "F 下車　E 跟旁邊的人說話"
+    prompt.textContent = player.speed > 1 ? "F 下車　Space 手煞車　H 按喇叭" : "F 下車　E 跟旁邊的人說話"
     return
   }
   const agent = nearestAgent()
@@ -418,13 +431,18 @@ function ride() {
   if (!playing || uiOpen()) return
   if (player.mode === "drive") {
     const v = vehicles.find((item) => item.id === player.vehicleId)
-    if (v) v.speed = 0
     player.mode = "foot"
     player.vehicleId = null
     player.speed = 0
-    const side = tryMove(sim.nav, player.x, player.z, 1.2, 0, 0.34)
-    player.x = side.x
-    player.z = side.z
+    if (v) {
+      const rx = Math.cos(v.yaw)
+      const rz = -Math.sin(v.yaw)
+      const sideDist = v.halfW + 0.72
+      const leftExit = moveWalkerPhysics(v.x, v.z, -rx * sideDist, -rz * sideDist, 0.34, vehicles, physics, sim.nav)
+      player.x = leftExit.x
+      player.z = leftExit.z
+    }
+    sound.updateEngine(false, false, 0, false)
     return
   }
   const v = nearestVehicle()
@@ -444,13 +462,12 @@ function ride() {
   }
   player.mode = "drive"
   player.vehicleId = v.id
-  v.speed = 0
   player.x = v.x
   player.z = v.z
   player.yaw = v.yaw
 }
 
-function movePlayer(dt: number) {
+function movePlayer(dt: number, now: number) {
   const forward =
     (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) -
     (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0) +
@@ -459,49 +476,74 @@ function movePlayer(dt: number) {
     (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) -
     (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0) +
     (joy.active ? joy.x : 0)
-  if (player.mode === "foot") {
-    const fx = Math.sin(cameraYaw)
-    const fz = Math.cos(cameraYaw)
-    const rx = Math.cos(cameraYaw)
-    const rz = -Math.sin(cameraYaw)
-    let mx = fx * forward + rx * strafe
-    let mz = fz * forward + rz * strafe
-    const len = Math.hypot(mx, mz)
-    if (len > 0.001) {
-      mx /= len
-      mz /= len
-      const speed = keys.has("ShiftLeft") || keys.has("ShiftRight") ? 10.2 : 6.3
-      const next = tryMove(sim.nav, player.x, player.z, mx * speed * dt, mz * speed * dt, 0.34)
-      player.speed = Math.hypot(next.x - player.x, next.z - player.z) / Math.max(dt, 0.001)
-      player.x = next.x
-      player.z = next.z
-      player.yaw = Math.atan2(mx, mz)
-    } else player.speed = 0
-    return
-  }
-  const v = vehicles.find((item) => item.id === player.vehicleId)
-  if (!v) {
+
+  const activeVeh = player.mode === "drive" ? vehicles.find((item) => item.id === player.vehicleId) ?? null : null
+  if (player.mode === "drive" && !activeVeh) {
     player.mode = "foot"
+    player.vehicleId = null
+  }
+
+  // 所有車輛永遠由剛體物理系統更新（即使下車或撞到停放車輛，也會真實滑行、旋轉、碰撞與停下）
+  const vehEvents = stepVehicles(
+    vehicles,
+    activeVeh?.id ?? null,
+    {
+      throttle: activeVeh ? forward : 0,
+      steer: activeVeh ? strafe : 0,
+      brake: activeVeh ? keys.has("Space") : false,
+    },
+    physics,
+    sim.nav,
+    dt,
+  )
+
+  const pedEvents = resolveVehiclePedestrians(vehicles, sim.agents, physics, sim.nav, dt, (a, hitSpeed) => {
+    if (now - (hitAt.get(a.id) ?? 0) < 1400) return
+    hitAt.set(a.id, now)
+    if (hitSpeed > 2.4) {
+      bumpAgent(sim, a.id)
+      toast(`${a.name}被車撞倒了！`)
+    }
+  })
+
+  for (const ev of [...vehEvents, ...pedEvents]) {
+    city.spawnImpact(ev)
+    sound.crash(ev.intensity, ev.kind)
+    const dPlayer = Math.hypot(ev.x - player.x, ev.z - player.z)
+    if (dPlayer < 16) {
+      camShake = Math.min(0.45, camShake + ev.intensity * 0.38 * (1 - dPlayer / 16))
+    }
+  }
+
+  if (activeVeh) {
+    player.x = activeVeh.x
+    player.z = activeVeh.z
+    player.yaw = activeVeh.yaw
+    player.speed = Math.abs(activeVeh.speed)
+    sound.updateEngine(true, activeVeh.kind === "car", activeVeh.speed, activeVeh.braking)
     return
   }
-  const max = v.kind === "car" ? 18 : 15.5
-  v.speed += forward * (v.kind === "car" ? 14 : 20) * dt
-  if (Math.abs(forward) < 0.08) v.speed *= Math.max(0, 1 - dt * 1.45)
-  v.speed = Math.max(-3.5, Math.min(max, v.speed))
-  if (Math.abs(v.speed) > 0.4) {
-    const dir = v.speed >= 0 ? 1 : -1
-    v.yaw += strafe * dir * 1.65 * dt * Math.min(1, Math.abs(v.speed) / 5)
+
+  sound.updateEngine(false, false, 0, false)
+  const fx = Math.sin(cameraYaw)
+  const fz = Math.cos(cameraYaw)
+  const rx = Math.cos(cameraYaw)
+  const rz = -Math.sin(cameraYaw)
+  let mx = fx * forward + rx * strafe
+  let mz = fz * forward + rz * strafe
+  const len = Math.hypot(mx, mz)
+  if (len > 0.001) {
+    mx /= len
+    mz /= len
+    const speed = keys.has("ShiftLeft") || keys.has("ShiftRight") ? 9.6 : 5.8
+    const next = moveWalkerPhysics(player.x, player.z, mx * speed * dt, mz * speed * dt, 0.34, vehicles, physics, sim.nav, sim.agents)
+    player.speed = Math.hypot(next.x - player.x, next.z - player.z) / Math.max(dt, 0.001)
+    player.x = next.x
+    player.z = next.z
+    player.yaw = Math.atan2(mx, mz)
+  } else {
+    player.speed = 0
   }
-  const dx = Math.sin(v.yaw) * v.speed * dt
-  const dz = Math.cos(v.yaw) * v.speed * dt
-  const next = tryMove(sim.nav, v.x, v.z, dx, dz, v.kind === "car" ? 0.85 : 0.4)
-  if (next.x === v.x && next.z === v.z && Math.abs(v.speed) > 3) v.speed *= -0.25
-  v.x = next.x
-  v.z = next.z
-  player.x = v.x
-  player.z = v.z
-  player.yaw = v.yaw
-  player.speed = Math.abs(v.speed)
 }
 
 function pullFollower(dt: number) {
@@ -514,18 +556,6 @@ function pullFollower(dt: number) {
   zhou.x = next.x
   zhou.z = next.z
   zhou.yaw = Math.atan2(player.x - zhou.x, player.z - zhou.z)
-}
-
-function hitPeople(now: number) {
-  if (player.mode !== "drive" || player.speed < 7) return
-  const reach = vehicles.find((v) => v.id === player.vehicleId)?.kind === "car" ? 1.35 : 0.95
-  for (const a of sim.agents) {
-    if (dist(player, a) > reach) continue
-    if (now - (hitAt.get(a.id) ?? 0) < 1400) continue
-    hitAt.set(a.id, now)
-    bumpAgent(sim, a.id)
-    toast(`${a.name}被你撞到了。`)
-  }
 }
 
 function police(dt: number) {
@@ -552,13 +582,15 @@ function police(dt: number) {
 }
 
 function updateCamera(dt: number) {
+  const activeVeh = player.mode === "drive" ? vehicles.find((v) => v.id === player.vehicleId) ?? null : null
+  const inCar = activeVeh?.kind === "car"
   if (!dragging && playing) {
     let delta = player.yaw - cameraYaw
     while (delta > Math.PI) delta -= Math.PI * 2
     while (delta < -Math.PI) delta += Math.PI * 2
-    cameraYaw += delta * (1 - Math.exp(-dt * (player.mode === "drive" ? 3.4 : 2)))
+    cameraYaw += delta * (1 - Math.exp(-dt * (player.mode === "drive" ? 4.2 : 2.2)))
   }
-  const distWanted = player.mode === "drive" ? camDist + 1.8 : camDist
+  const distWanted = inCar ? camDist + 3.0 : player.mode === "drive" ? camDist + 1.8 : camDist
   const fx = Math.sin(cameraYaw)
   const fz = Math.cos(cameraYaw)
   let used = distWanted
@@ -574,9 +606,19 @@ function updateCamera(dt: number) {
       break
     }
   }
-  const height = (player.mode === "drive" ? 2.25 : 2.0) * (0.8 + 0.2 * (used / distWanted))
-  city.camera.position.set(cx, height, cz)
-  city.camera.lookAt(player.x + fx * 3.0, 1.55, player.z + fz * 3.0)
+  const height = (inCar ? 2.55 : player.mode === "drive" ? 2.25 : 2.0) * (0.8 + 0.2 * (used / distWanted))
+  const shakeX = camShake > 0.004 ? (Math.random() - 0.5) * camShake : 0
+  const shakeY = camShake > 0.004 ? (Math.random() - 0.5) * camShake * 0.7 : 0
+  camShake *= Math.exp(-9 * dt)
+
+  const targetFov = player.mode === "drive" ? Math.min(58, 48 + player.speed * 0.48) : 48
+  if (Math.abs(city.camera.fov - targetFov) > 0.05) {
+    city.camera.fov += (targetFov - city.camera.fov) * Math.min(1, dt * 6)
+    city.camera.updateProjectionMatrix()
+  }
+
+  city.camera.position.set(cx + shakeX, height + shakeY, cz)
+  city.camera.lookAt(player.x + fx * (inCar ? 4.5 : 3.0), inCar ? 1.4 : 1.55, player.z + fz * (inCar ? 4.5 : 3.0))
 }
 
 let titlePhase = 0
@@ -607,14 +649,13 @@ function frame(now: number) {
   const dt = Math.min(0.05, (now - last) / 1000)
   last = now
   if (playing && !paused && !uiOpen()) {
-    movePlayer(dt)
+    movePlayer(dt, now)
     sim.player.x = player.x
     sim.player.z = player.z
     sim.player.name = player.name
     const gameMin = dt * (GAME_SEC_PER_REAL / 60) * timeScale
     stepMinutes(sim, gameMin)
     pullFollower(dt)
-    hitPeople(now)
     police(dt)
     refreshObjectives(sim, missions)
     const paid = noteRideReward(missions, player)
@@ -638,11 +679,13 @@ function frame(now: number) {
         if (/出生|懷孕|上學|成年|退休|落成|開工|收了|住在一起|滿一歲|啟用/.test(line)) toast(line)
       }
     }
+  } else {
+    sound.mute()
   }
   if (playing) updateCamera(dt)
   else if (city) titleCamera(dt)
-  if (city) {
-    city.update({ sim, player, vehicles, minute: sim.minute, dt })
+  if (city && physics) {
+    city.update({ sim, player, vehicles, physics, minute: sim.minute, dt })
     city.draw()
   }
   if (playing) {
@@ -671,7 +714,7 @@ function applyState(data: ReturnType<typeof snapshot>) {
   if (data.civic) sim.civic = data.civic
   ensureCivic(sim)
   player = data.player
-  vehicles = data.vehicles
+  vehicles = data.vehicles.map((v) => ensureVehiclePhysics(v))
   missions = data.missions
   cameraYaw = data.cameraYaw
   sim.player.x = player.x
@@ -681,6 +724,7 @@ function applyState(data: ReturnType<typeof snapshot>) {
 }
 
 function begin(saved: ReturnType<typeof snapshot> | null) {
+  sound.unlock()
   const nameInput = document.querySelector<HTMLInputElement>("#name")!
   const name = (nameInput.value || "阿凱").trim().slice(0, 8) || "阿凱"
   applyState(saved ?? (JSON.parse(freshJson) as ReturnType<typeof snapshot>))
@@ -704,7 +748,11 @@ function bind() {
     if (event.code === "KeyJ") journal.hidden ? openJournal() : (journal.hidden = true)
     if (event.code === "KeyM") mapfull.hidden = !mapfull.hidden
     if (event.code === "KeyT") people.hidden ? openPeople() : (people.hidden = true)
-    if (event.code === "KeyH" && player.mode === "drive") hornNear(sim, player.x, player.z)
+    if (event.code === "KeyH" && player.mode === "drive") {
+      const v = vehicles.find((item) => item.id === player.vehicleId)
+      sound.horn(v?.kind === "car")
+      hornNear(sim, player.x, player.z)
+    }
     if (event.code === "BracketRight") timeScale = timeScale === 1 ? 5 : timeScale === 5 ? 20 : timeScale === 20 ? 80 : 1
     if (event.code === "BracketLeft") timeScale = timeScale === 80 ? 20 : timeScale === 20 ? 5 : timeScale === 5 ? 1 : 80
     if (event.code === "Escape") {
@@ -794,7 +842,7 @@ function bind() {
   window.addEventListener("resize", () => city?.resize())
 }
 
-function parkNearSpawn(list: Vehicle[], spawn: { x: number; z: number }) {
+function parkNearSpawn(list: Vehicle[], spawn: { x: number; z: number; yaw: number }) {
   const spots = [
     [2.6, 0.4],
     [-2.6, 0.6],
@@ -805,15 +853,17 @@ function parkNearSpawn(list: Vehicle[], spawn: { x: number; z: number }) {
     const spot = nearestFree(sim.nav, spawn.x + dx, spawn.z + dz, 5)
     if (!spot) return
     if (list.some((item) => dist(item, spot) < 2.4)) return
-    list.push({
-      id: `sco-start-${index}`,
-      kind: "scooter",
-      x: spot.x,
-      z: spot.z,
-      yaw: 0.4 + index * 0.25,
-      speed: 0,
-      color: colors[index] ?? 0xc94238,
-    })
+    list.push(
+      initVehiclePhysics({
+        id: `sco-start-${index}`,
+        kind: "scooter",
+        x: spot.x,
+        z: spot.z,
+        yaw: 0.4 + index * 0.25,
+        speed: 0,
+        color: colors[index] ?? 0xc94238,
+      }),
+    )
   })
 }
 
@@ -894,6 +944,7 @@ async function boot() {
   city = await createCity(view, map, sim.agents, vehicles, (ratio) => {
     showLoading("正在載入 3D 擬真街景與人物模型…", 0.85 + ratio * 0.14)
   })
+  physics = buildPhysicsWorld(map, city.staticCircles, city.knockProps)
   city.resize()
   loading.hidden = true
   title.hidden = false

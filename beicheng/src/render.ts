@@ -1,27 +1,45 @@
 import * as THREE from "three"
 import { cloneStatic, loadAssets, type SkyKind } from "./assets"
 import { circleBlocked, type NavGrid } from "./nav"
-import { buildDistrict, makeCar, makePerson, makeScooter, posePerson, signSprite, type PersonRig } from "./scenery"
+import {
+  initVehiclePhysics,
+  type CollisionEvent,
+  type KnockProp,
+  type PhysicsWorld,
+  type StaticCircle,
+  type VehicleBody,
+} from "./physics"
+import {
+  buildDistrict,
+  makeCar,
+  makePerson,
+  makeScooter,
+  posePerson,
+  signSprite,
+  type PersonRig,
+  type VehicleRig,
+} from "./scenery"
 import type { Sim } from "./sim"
 import type { Agent, GameMap, Player } from "./types"
 import { hourOf, livedYears } from "./types"
 
-export interface Vehicle {
-  id: string
-  kind: "scooter" | "car"
-  x: number
-  z: number
-  yaw: number
-  speed: number
-  color: number
-  ownerId?: string
-}
+export type Vehicle = VehicleBody
 
 export interface City {
   renderer: THREE.WebGLRenderer
   scene: THREE.Scene
   camera: THREE.PerspectiveCamera
-  update(state: { sim: Sim; player: Player; vehicles: Vehicle[]; minute: number; dt: number }): void
+  staticCircles: StaticCircle[]
+  knockProps: KnockProp[]
+  spawnImpact(ev: CollisionEvent): void
+  update(state: {
+    sim: Sim
+    player: Player
+    vehicles: Vehicle[]
+    physics: PhysicsWorld
+    minute: number
+    dt: number
+  }): void
   resize(): void
   draw(): void
 }
@@ -54,25 +72,39 @@ export function scatterVehicles(map: GameMap, nav: NavGrid): Vehicle[] {
         const z = a[1] + (b[1] - a[1]) * t
         const nx = -(b[1] - a[1]) / len
         const nz = (b[0] - a[0]) / len
-        const side = road.width * 0.28
+        const side = road.width * 0.22
         const px = x + nx * side
         const pz = z + nz * side
-        if (circleBlocked(nav, px, pz, 0.45)) continue
+        const wantCar = (road.kind === "primary" || road.kind === "secondary") && car < 20
+        const rad = wantCar ? 1.05 : 0.48
+        if (circleBlocked(nav, px, pz, rad)) continue
+        if (out.some((o) => Math.hypot(o.x - px, o.z - pz) < (wantCar ? 5.2 : 2.6))) continue
         const yaw = Math.atan2(b[0] - a[0], b[1] - a[1])
-        const wantCar = (road.kind === "primary" || road.kind === "secondary") && car < 16
         if (wantCar) {
-          out.push({ id: `car-${car}`, kind: "car", x: px, z: pz, yaw, speed: 0, color: carColors[car % carColors.length] })
+          out.push(
+            initVehiclePhysics({
+              id: `car-${car}`,
+              kind: "car",
+              x: px,
+              z: pz,
+              yaw,
+              speed: 0,
+              color: carColors[car % carColors.length],
+            }),
+          )
           car++
         } else if (scooter < 36 && road.kind !== "primary") {
-          out.push({
-            id: `sco-${scooter}`,
-            kind: "scooter",
-            x: px,
-            z: pz,
-            yaw,
-            speed: 0,
-            color: scooterColors[scooter % scooterColors.length],
-          })
+          out.push(
+            initVehiclePhysics({
+              id: `sco-${scooter}`,
+              kind: "scooter",
+              x: px,
+              z: pz,
+              yaw,
+              speed: 0,
+              color: scooterColors[scooter % scooterColors.length],
+            }),
+          )
           scooter++
         }
       }
@@ -87,6 +119,25 @@ function skyForHour(hour: number): SkyKind {
   if (hour >= 15.8 || hour < 7.6) return "golden"
   return "day"
 }
+
+interface Spark {
+  x: number
+  y: number
+  z: number
+  vx: number
+  vy: number
+  vz: number
+  life: number
+  maxLife: number
+  r: number
+  g: number
+  b: number
+}
+
+const _tiltAxis = new THREE.Vector3()
+const _qTilt = new THREE.Quaternion()
+const _qYaw = new THREE.Quaternion()
+const _up = new THREE.Vector3(0, 1, 0)
 
 export async function createCity(
   canvas: HTMLCanvasElement,
@@ -109,9 +160,9 @@ export async function createCity(
   const assets = await loadAssets(renderer, onProgress)
 
   const scene = new THREE.Scene()
-  scene.fog = new THREE.FogExp2("#2c3448", 0.0046)
+  scene.fog = new THREE.FogExp2("#2c3448", 0.0042)
 
-  const camera = new THREE.PerspectiveCamera(48, 1, 0.15, 500)
+  const camera = new THREE.PerspectiveCamera(48, 1, 0.15, 560)
   camera.position.set(map.spawn.x, 2.4, map.spawn.z + 5.5)
 
   const hemi = new THREE.HemisphereLight("#c9dcf2", "#5e4e42", 0.95)
@@ -123,7 +174,7 @@ export async function createCity(
   sun.shadow.mapSize.set(1024, 1024)
   sun.shadow.camera.near = 2
   sun.shadow.camera.far = 120
-  const d = 34
+  const d = 36
   sun.shadow.camera.left = -d
   sun.shadow.camera.right = d
   sun.shadow.camera.top = d
@@ -150,17 +201,75 @@ export async function createCity(
   const playerRig = makePerson(assets, "#d63b48", false, "你", "m", 24)
   scene.add(playerRig.group)
 
-  const vehicleMeshes = new Map<string, THREE.Group>()
+  const vehicleRigs = new Map<string, VehicleRig>()
   vehicles.forEach((v, idx) => {
-    const mesh =
+    const rig =
       v.kind === "car"
         ? makeCar(assets, v.color, idx)
         : makeScooter(assets, v.color, idx % 4 === 1 && !v.id.startsWith("sco-start"), !v.id.startsWith("sco-start"))
-    mesh.position.set(v.x, 0, v.z)
-    mesh.rotation.y = v.yaw
-    scene.add(mesh)
-    vehicleMeshes.set(v.id, mesh)
+    rig.root.position.set(v.x, 0, v.z)
+    rig.root.rotation.y = v.yaw
+    scene.add(rig.root)
+    vehicleRigs.set(v.id, rig)
   })
+
+  // 碰撞金屬火花與灰塵粒子池（圓形發光粒子貼圖）
+  const sparkCanvas = document.createElement("canvas")
+  sparkCanvas.width = 64
+  sparkCanvas.height = 64
+  const sg = sparkCanvas.getContext("2d")!
+  const sGrad = sg.createRadialGradient(32, 32, 2, 32, 32, 30)
+  sGrad.addColorStop(0, "rgba(255,255,255,1)")
+  sGrad.addColorStop(0.35, "rgba(255,220,130,0.9)")
+  sGrad.addColorStop(1, "rgba(255,140,20,0)")
+  sg.fillStyle = sGrad
+  sg.fillRect(0, 0, 64, 64)
+  const sparkTex = new THREE.CanvasTexture(sparkCanvas)
+
+  const MAX_SPARKS = 140
+  const sparks: Spark[] = []
+  const sparkPos = new Float32Array(MAX_SPARKS * 3)
+  const sparkCol = new Float32Array(MAX_SPARKS * 3)
+  const sparkGeo = new THREE.BufferGeometry()
+  sparkGeo.setAttribute("position", new THREE.BufferAttribute(sparkPos, 3))
+  sparkGeo.setAttribute("color", new THREE.BufferAttribute(sparkCol, 3))
+  const sparkMesh = new THREE.Points(
+    sparkGeo,
+    new THREE.PointsMaterial({
+      size: 0.28,
+      map: sparkTex,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+  )
+  sparkMesh.frustumCulled = false
+  scene.add(sparkMesh)
+
+  function spawnImpact(ev: CollisionEvent) {
+    const count = Math.min(28, Math.max(6, Math.round(ev.intensity * 26)))
+    const isMetal = ev.kind === "car-car" || ev.kind === "car-wall"
+    for (let i = 0; i < count; i++) {
+      if (sparks.length >= MAX_SPARKS) sparks.shift()
+      const ang = Math.random() * Math.PI * 2
+      const spd = (1.5 + Math.random() * 5.5) * (0.5 + ev.intensity)
+      sparks.push({
+        x: ev.x + (Math.random() - 0.5) * 0.3,
+        y: 0.45 + Math.random() * 0.55,
+        z: ev.z + (Math.random() - 0.5) * 0.3,
+        vx: Math.cos(ang) * spd,
+        vy: 1.8 + Math.random() * 3.8,
+        vz: Math.sin(ang) * spd,
+        life: 0,
+        maxLife: isMetal ? 0.35 + Math.random() * 0.3 : 0.45 + Math.random() * 0.35,
+        r: isMetal ? 1.0 : 0.78,
+        g: isMetal ? 0.65 + Math.random() * 0.3 : 0.74,
+        b: isMetal ? 0.15 : 0.66,
+      })
+    }
+  }
 
   const rainGeom = new THREE.BufferGeometry()
   const rainCount = 800
@@ -195,7 +304,14 @@ export async function createCity(
     renderer.render(scene, camera)
   }
 
-  function update(state: { sim: Sim; player: Player; vehicles: Vehicle[]; minute: number; dt: number }) {
+  function update(state: {
+    sim: Sim
+    player: Player
+    vehicles: Vehicle[]
+    physics: PhysicsWorld
+    minute: number
+    dt: number
+  }) {
     const dt = Math.min(0.05, Math.max(0.001, state.dt))
     const hour = hourOf(state.minute)
     const skyKind = skyForHour(hour)
@@ -212,7 +328,7 @@ export async function createCity(
 
     if (scene.fog instanceof THREE.FogExp2) {
       scene.fog.color.set(night ? "#101624" : dusk ? "#2a3146" : golden ? "#9a7c6c" : "#a8bdd0")
-      scene.fog.density = night ? 0.0085 : dusk ? 0.0052 : golden ? 0.004 : 0.003
+      scene.fog.density = night ? 0.0068 : dusk ? 0.0042 : golden ? 0.0034 : 0.0026
     }
 
     const sunOffX = night ? -26 : dusk ? -38 : golden ? -36 : 24
@@ -233,6 +349,7 @@ export async function createCity(
 
     const litPower = night ? 1.45 : dusk ? 1.05 : golden ? 0.35 : 0.06
     for (const m of assets.litMats) m.emissiveIntensity = litPower
+    for (const m of district.windowMats) m.emissiveIntensity = night ? 1.25 : dusk ? 0.85 : golden ? 0.28 : 0.04
     for (const m of district.signMats) m.emissiveIntensity = night ? 0.9 : dusk ? 0.72 : 0.18
     for (const lamp of district.lamps) lamp.intensity = night ? 48 : dusk ? 32 : 0
 
@@ -252,6 +369,26 @@ export async function createCity(
       m.envMapIntensity = wet ? 1.1 : 0.65
     }
 
+    // 距離剔除全圖細節街道物件（維持全圖完整同時流暢運作）
+    for (const entry of district.cullables) {
+      const dx = entry.x - state.player.x
+      const dz = entry.z - state.player.z
+      entry.obj.visible = dx * dx + dz * dz < entry.maxDist * entry.maxDist
+    }
+
+    // 同步可撞倒街道物件的即時物理位置與傾倒角度
+    for (const prop of state.physics.props) {
+      if (!prop.knocked) continue
+      const mesh = district.propMeshes.get(prop.id)
+      if (!mesh) continue
+      mesh.position.set(prop.x, 0, prop.z)
+      _tiltAxis.set(prop.tiltDirZ, 0, -prop.tiltDirX).normalize()
+      _qTilt.setFromAxisAngle(_tiltAxis, prop.tilt)
+      _qYaw.setFromAxisAngle(_up, prop.yaw)
+      mesh.quaternion.copy(_qTilt).multiply(_qYaw)
+    }
+
+    // 同步市民（含被車撞飛倒地與起身動畫）
     for (const a of state.sim.agents) {
       const sco = a.hasScooter || a.role === "警察"
       let rig = people.get(a.id)
@@ -264,18 +401,20 @@ export async function createCity(
       }
       const dx = a.x - state.player.x
       const dz = a.z - state.player.z
-      const near = dx * dx + dz * dz < 55 * 55
+      const near = dx * dx + dz * dz < 60 * 60
       rig.group.visible = near
       if (!near) continue
       const y = livedYears(a.bornMinute, a.age, state.minute)
       const s = y < 1 ? 0.42 : y < 3 ? 0.55 : y < 6 ? 0.68 : y < 13 ? 0.82 : y < 18 ? 0.93 : 1
       rig.group.scale.set(s, s, s)
-      const moving = a.goal?.stage === "go"
+      const imp = state.physics.agentImpacts.get(a.id)
+      const moving = !imp && a.goal?.stage === "go"
       rig.group.position.set(a.x, 0, a.z)
-      rig.group.rotation.y = a.yaw
-      posePerson(rig, dt, moving, a.riding)
+      rig.group.rotation.y = imp ? imp.fallYaw : a.yaw
+      posePerson(rig, dt, moving, !imp && a.riding, imp ? imp.fall : 0)
     }
 
+    // 動態城市建設建築
     for (const p of state.sim.places) {
       if (!p.id.startsWith("site-") && !p.id.startsWith("built-")) continue
       const key = `${p.cat}:${p.labor ?? 0}:${p.shut ? 1 : 0}`
@@ -315,22 +454,96 @@ export async function createCity(
       grown.set(p.id, obj)
     }
 
+    // 同步所有車輛（位置、懸吊俯仰晃動、機車翻倒、車輪轉動、前輪轉向、車頭燈與煞車燈！）
+    let activeVehicle: Vehicle | null = null
     for (const v of state.vehicles) {
-      const mesh = vehicleMeshes.get(v.id)
-      if (!mesh) continue
+      if (v.id === state.player.vehicleId) activeVehicle = v
+      const rig = vehicleRigs.get(v.id)
+      if (!rig) continue
       const dx = v.x - state.player.x
       const dz = v.z - state.player.z
-      const near = v.id === state.player.vehicleId || dx * dx + dz * dz < 65 * 65
-      mesh.visible = near
+      const near = v.id === state.player.vehicleId || dx * dx + dz * dz < 75 * 75
+      rig.root.visible = near
       if (!near) continue
-      mesh.position.set(v.x, 0, v.z)
-      mesh.rotation.y = v.yaw
+
+      rig.root.position.set(v.x, 0, v.z)
+      rig.root.rotation.y = v.yaw
+
+      const tipAngle = v.kind === "scooter" ? v.tipped * v.tipSide * 1.32 : 0
+      rig.body.position.set(0, Math.max(0, v.bounce + v.tipped * 0.24), 0)
+      rig.body.rotation.set(v.pitch, 0, v.roll + tipAngle)
+
+      for (const w of rig.wheels) {
+        w.rotation.x = v.wheelSpin
+      }
+      for (const sn of rig.steerNodes) {
+        sn.rotation.y = -v.steer
+      }
+      if (rig.fork) {
+        rig.fork.rotation.y = -v.steer * 0.85
+      }
+
+      const active = v.id === state.player.vehicleId
+      const headPower = active ? (night || dusk ? 2.6 : 0.9) : night ? 0.35 : 0.05
+      const brakePower = active && v.braking ? 3.4 : active ? 0.85 : night ? 0.22 : 0.04
+      for (const hm of rig.headlightMats) hm.emissiveIntensity = headPower
+      for (const bm of rig.brakeMats) bm.emissiveIntensity = brakePower
     }
 
-    const driving = state.player.mode === "drive"
-    playerRig.group.position.set(state.player.x, 0, state.player.z)
-    playerRig.group.rotation.y = state.player.yaw
-    posePerson(playerRig, dt, !driving && state.player.speed > 0.35, driving)
+    // 玩家人物顯示與姿勢：
+    // 坐進密閉玻璃汽車時隱藏人物（頭絕不穿出車頂！）；騎乘機車時完整同步車身傾斜與懸吊晃動！
+    const driving = state.player.mode === "drive" && activeVehicle !== null
+    const inCar = driving && activeVehicle?.kind === "car"
+    const onScooter = driving && activeVehicle?.kind === "scooter"
+
+    playerRig.group.visible = !inCar
+    if (!inCar) {
+      playerRig.group.position.set(
+        state.player.x,
+        onScooter && activeVehicle ? Math.max(0, activeVehicle.bounce) : 0,
+        state.player.z,
+      )
+      playerRig.group.rotation.set(
+        onScooter && activeVehicle ? activeVehicle.pitch : 0,
+        state.player.yaw,
+        onScooter && activeVehicle ? activeVehicle.roll : 0,
+      )
+      posePerson(playerRig, dt, !driving && state.player.speed > 0.35, onScooter)
+    }
+
+    // 更新碰撞火花與灰塵粒子
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const s = sparks[i]
+      s.life += dt
+      if (s.life >= s.maxLife) {
+        sparks.splice(i, 1)
+        continue
+      }
+      s.vy -= 9.8 * dt
+      s.x += s.vx * dt
+      s.y = Math.max(0.05, s.y + s.vy * dt)
+      s.z += s.vz * dt
+      s.vx *= Math.exp(-2.2 * dt)
+      s.vz *= Math.exp(-2.2 * dt)
+    }
+    for (let i = 0; i < MAX_SPARKS; i++) {
+      if (i < sparks.length) {
+        const s = sparks[i]
+        const fade = 1 - s.life / s.maxLife
+        sparkPos[i * 3] = s.x
+        sparkPos[i * 3 + 1] = s.y
+        sparkPos[i * 3 + 2] = s.z
+        sparkCol[i * 3] = s.r * fade
+        sparkCol[i * 3 + 1] = s.g * fade
+        sparkCol[i * 3 + 2] = s.b * fade
+      } else {
+        sparkPos[i * 3] = 0
+        sparkPos[i * 3 + 1] = -100
+        sparkPos[i * 3 + 2] = 0
+      }
+    }
+    sparkGeo.attributes.position.needsUpdate = true
+    sparkGeo.attributes.color.needsUpdate = true
 
     rain.visible = state.sim.raining
     if (state.sim.raining) {
@@ -347,5 +560,15 @@ export async function createCity(
   }
 
   resize()
-  return { renderer, scene, camera, update, resize, draw }
+  return {
+    renderer,
+    scene,
+    camera,
+    staticCircles: district.staticCircles,
+    knockProps: district.knockProps,
+    spawnImpact,
+    update,
+    resize,
+    draw,
+  }
 }
