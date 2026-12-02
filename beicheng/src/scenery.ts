@@ -1,5 +1,6 @@
 import * as THREE from "three"
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js"
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js"
 import type { GameMap } from "./types"
 import { hash } from "./types"
 
@@ -53,83 +54,101 @@ function pair(draw: (g: CanvasRenderingContext2D, glow: boolean) => void, w: num
 }
 
 function wallMaps(kind: string) {
+  const w = 512
+  const h = 256
   return pair((g, glow) => {
     if (glow) {
       g.fillStyle = "#000"
-      g.fillRect(0, 0, 256, 128)
+      g.fillRect(0, 0, w, h)
     }
-    const wall =
-      kind === "green" ? "#d5d2c4" : kind === "curtain" ? "#c5ced6" : kind === "hotel" ? "#d9e0e6" : kind === "brick" ? "#8d4038" : kind === "colonial" ? "#efe6d4" : "#e4d3b8"
-    const mortar = kind === "brick" ? "#6d332c" : kind === "colonial" ? "#d9d0bc" : "#c9bba6"
     if (kind === "curtain" || kind === "hotel") {
       if (!glow) {
-        g.fillStyle = "#8e99a4"
-        g.fillRect(0, 0, 256, 128)
-        g.fillStyle = "#1c2833"
-        g.fillRect(8, 18, 240, 92)
-        g.strokeStyle = "#d5dde3"
-        g.lineWidth = 3
-        for (let x = 8; x <= 248; x += 40) {
+        g.fillStyle = kind === "hotel" ? "#d5dee6" : "#9aa6b2"
+        g.fillRect(0, 0, w, h)
+        g.fillStyle = "#1b2834"
+        g.fillRect(16, 28, 480, 196)
+        g.strokeStyle = "#e7eef3"
+        g.lineWidth = 6
+        for (let x = 16; x <= 496; x += 80) {
           g.beginPath()
-          g.moveTo(x, 18)
-          g.lineTo(x, 110)
+          g.moveTo(x, 28)
+          g.lineTo(x, 224)
           g.stroke()
         }
-        g.fillStyle = "rgba(255,255,255,0.16)"
-        g.fillRect(14, 24, 18, 80)
+        g.strokeStyle = "rgba(255,255,255,0.35)"
+        g.lineWidth = 2
+        g.beginPath()
+        g.moveTo(16, 126)
+        g.lineTo(496, 126)
+        g.stroke()
+        g.fillStyle = "rgba(255,255,255,0.18)"
+        g.fillRect(28, 40, 36, 170)
       } else {
-        g.fillStyle = "#cfe3ff"
-        g.fillRect(12, 22, 232, 84)
+        g.fillStyle = "#d7e7ff"
+        g.fillRect(24, 36, 464, 180)
       }
       return
     }
+    const tile = kind === "green" ? ["#c9c6b4", "#d4d1bf", "#bfbca8"] : kind === "brick" ? ["#9a4e44", "#8d453c", "#a85a4e"] : kind === "colonial" ? ["#f3ead6", "#efe4cc", "#e7dcc2"] : ["#ead7b8", "#e4d0ae", "#f0dcc0"]
+    const grout = kind === "brick" ? "#5c2e28" : kind === "colonial" ? "#d9d0bc" : "#cbb89a"
     if (!glow) {
-      g.fillStyle = wall
-      g.fillRect(0, 0, 256, 128)
-      g.strokeStyle = mortar
-      g.lineWidth = 2
-      for (let y = 0; y <= 128; y += kind === "brick" ? 14 : 22) {
-        g.beginPath()
-        g.moveTo(0, y)
-        g.lineTo(256, y)
-        g.stroke()
+      g.fillStyle = grout
+      g.fillRect(0, 0, w, h)
+      const tw = kind === "brick" ? 46 : 28
+      const th = kind === "brick" ? 18 : 14
+      for (let y = 1, row = 0; y < h; y += th, row++) {
+        const shift = row % 2 === 0 ? 0 : tw / 2
+        for (let x = -tw; x < w; x += tw) {
+          g.fillStyle = tile[(row + Math.floor(x / tw)) % tile.length]
+          g.fillRect(x + shift + 1, y, tw - 2, th - 2)
+        }
       }
-      for (let x = 0; x <= 256; x += 32) {
-        g.beginPath()
-        g.moveTo(x, 0)
-        g.lineTo(x, 128)
-        g.stroke()
-      }
+      g.fillStyle = "rgba(255,255,255,0.08)"
+      g.fillRect(0, 0, w, 8)
     }
     for (let bay = 0; bay < 2; bay++) {
-      const x = bay * 128 + 34
+      const x = 48 + bay * 240
+      const lit = bay === 0
       if (!glow) {
-        g.fillStyle = "#9aa3ab"
-        g.fillRect(x - 4, 18, 68, 78)
+        g.fillStyle = "#f4f1ea"
+        g.fillRect(x - 8, 36, 156, 168)
+        g.fillStyle = "#8d949c"
+        g.fillRect(x - 4, 40, 148, 156)
       }
-      const lit = bay === 0 || kind === "curtain" || kind === "hotel"
-      g.fillStyle = glow ? (lit ? (bay === 0 ? "#ffbf80" : "#9ec4ff") : "#000") : lit ? "#1a2430" : "#10151c"
-      g.fillRect(x, 22, 60, 70)
-      if (!glow && kind !== "curtain") {
-        g.fillStyle = "rgba(255,255,255,0.18)"
-        g.fillRect(x + 4, 26, 16, 60)
-      }
-      if (!glow && bay === 0 && (kind === "tile" || kind === "green")) {
-        g.fillStyle = "#eceff2"
-        g.fillRect(x + 8, 96, 44, 16)
-        g.fillStyle = "#9aa0a6"
-        g.fillRect(x + 12, 100, 36, 6)
-      }
-      if (!glow && (kind === "tile" || kind === "green") && bay === 1) {
-        g.strokeStyle = "#8d949b"
-        g.strokeRect(x, 92, 60, 22)
+      g.fillStyle = glow ? (lit ? "#ffbf80" : "#000") : lit ? "#243246" : "#121820"
+      g.fillRect(x, 44, 140, 148)
+      if (!glow) {
+        g.strokeStyle = "#f7f4ee"
+        g.lineWidth = 4
+        g.strokeRect(x, 44, 140, 148)
         g.beginPath()
-        g.moveTo(x, 103)
-        g.lineTo(x + 60, 103)
+        g.moveTo(x + 70, 44)
+        g.lineTo(x + 70, 192)
+        g.moveTo(x, 118)
+        g.lineTo(x + 140, 118)
         g.stroke()
+        g.fillStyle = "rgba(255,255,255,0.22)"
+        g.fillRect(x + 8, 52, 22, 90)
+        if (kind === "tile" || kind === "green") {
+          g.fillStyle = "#e7ebef"
+          g.fillRect(x + 18, 198, 104, 36)
+          g.fillStyle = "#9aa3aa"
+          g.fillRect(x + 28, 206, 84, 10)
+          g.fillStyle = "#6d757c"
+          g.fillRect(x + 36, 216, 68, 8)
+          g.strokeStyle = "#b7b1a6"
+          g.lineWidth = 3
+          g.strokeRect(x - 6, 228, 152, 22)
+          for (let i = 0; i < 7; i++) {
+            g.beginPath()
+            g.moveTo(x - 2 + i * 22, 228)
+            g.lineTo(x - 2 + i * 22, 250)
+            g.stroke()
+          }
+        }
       }
     }
-  }, 256, 128, true)
+  }, w, h, true)
 }
 
 function shopMaps(kind: string) {
@@ -324,11 +343,11 @@ function pushGeometry(b: Bucket, geo: THREE.BufferGeometry, x: number, y: number
 }
 
 function trunkGeo(): THREE.BufferGeometry {
-  return sharedGeo("tree-trunk", () => new THREE.CylinderGeometry(0.12, 0.16, 2.2, 6).toNonIndexed())
+  return sharedGeo("tree-trunk", () => new THREE.CylinderGeometry(0.12, 0.18, 2.2, 12).toNonIndexed())
 }
 
 function canopyGeo(): THREE.BufferGeometry {
-  return sharedGeo("tree-canopy", () => new THREE.SphereGeometry(0.82, 10, 7).toNonIndexed())
+  return sharedGeo("tree-canopy", () => new THREE.SphereGeometry(0.95, 20, 14).toNonIndexed())
 }
 
 function verticalNeon(text: string, bg: string): THREE.Mesh {
@@ -714,6 +733,9 @@ export function buildDistrict(map: GameMap): District {
   const columns = bucket()
   const slabs = bucket()
   const awnings = bucket()
+  const balconies = bucket()
+  const rails = bucket()
+  const acs = bucket()
   for (const b of map.buildings) {
     const pts = soften(b)
     if (!pts || pts.length < 3) continue
@@ -753,6 +775,31 @@ export function buildDistrict(map: GameMap): District {
       const az = (edge.az + edge.bz) / 2 + nz * 1.15
       pushBox(awnings, ax, 3.05, az, Math.min(edge.len * 0.72, 8), 0.08, 1.15, yaw)
     }
+    if ((look === "tile" || look === "green") && height > 8) {
+      const floors = Math.min(4, Math.floor((height - 4.2) / 3.15))
+      for (let e = 0; e < pts.length; e++) {
+        const a = pts[e]
+        const bpt = pts[(e + 1) % pts.length]
+        const elen = Math.hypot(bpt[0] - a[0], bpt[1] - a[1])
+        if (elen < 7) continue
+        const [nx, nz] = outward({ ax: a[0], az: a[1], bx: bpt[0], bz: bpt[1] }, cx, cz)
+        const dx = bpt[0] - a[0]
+        const dz = bpt[1] - a[1]
+        const yaw = Math.atan2(dx, dz)
+        const bays = Math.min(4, Math.max(1, Math.floor(elen / 4.4)))
+        for (let f = 0; f < floors; f++) {
+          for (let i = 1; i <= bays; i++) {
+            const t = i / (bays + 1)
+            const x = a[0] + dx * t + nx * 0.55
+            const z = a[1] + dz * t + nz * 0.55
+            const y = 4.55 + f * 3.15
+            pushBox(balconies, x, y, z, 1.7, 0.08, 0.8, yaw)
+            pushBox(rails, x + nx * 0.36, y + 0.48, z + nz * 0.36, 1.65, 0.05, 0.04, yaw)
+            pushBox(acs, x + nx * 0.15, y - 0.72, z + nz * 0.15, 0.72, 0.36, 0.36, yaw)
+          }
+        }
+      }
+    }
   }
   for (const [key, b] of uppers) {
     const mesh = meshOf(b, upperMat.get(key) ?? upperMat.get("tile")!)
@@ -770,7 +817,10 @@ export function buildDistrict(map: GameMap): District {
   const columnMesh = meshOf(columns, sharedMat("column", "#d7d2c8", 0.75, 0.05))
   const slabMesh = meshOf(slabs, sharedMat("slab", "#b7b1a6", 0.8, 0))
   const awningMesh = meshOf(awnings, sharedMat("awning", "#c23b4a", 0.55, 0))
-  for (const mesh of [tankMesh, columnMesh, slabMesh, awningMesh]) if (mesh) objects.push(mesh)
+  const balconyMesh = meshOf(balconies, sharedMat("balcony", "#d9d3c6", 0.78, 0.02))
+  const railMesh = meshOf(rails, sharedMat("rail", "#8e969c", 0.4, 0.35))
+  const acMesh = meshOf(acs, sharedMat("ac", "#e7ebef", 0.55, 0.08))
+  for (const mesh of [tankMesh, columnMesh, slabMesh, awningMesh, balconyMesh, railMesh, acMesh]) if (mesh) objects.push(mesh)
 
   const plates = ["漢中街", "成都路", "峨眉街", "武昌街一段", "中華路一段", "昆明街", "寶慶路", "衡陽路", "西寧南路", "漢口街一段", "內江街", "康定路"]
   for (const name of plates) {
@@ -937,7 +987,7 @@ function parkedScooters(map: GameMap): THREE.InstancedMesh | null {
 
 function paintMerge(parts: { geo: THREE.BufferGeometry; color: string }[]): THREE.BufferGeometry {
   const painted = parts.map((part) => {
-    const geo = part.geo.clone()
+    const geo = part.geo.index ? part.geo.toNonIndexed() : part.geo.clone()
     const color = new THREE.Color(part.color)
     const arr = new Float32Array(geo.attributes.position.count * 3)
     for (let i = 0; i < geo.attributes.position.count; i++) {
@@ -951,82 +1001,96 @@ function paintMerge(parts: { geo: THREE.BufferGeometry; color: string }[]): THRE
   return mergeGeometries(painted, false) ?? painted[0]
 }
 
+type ScooterSlot = "paint" | "dark" | "metal" | "lamp" | "tail"
+
+function scooterBits(): { geo: THREE.BufferGeometry; slot: ScooterSlot }[] {
+  const wheel = () => new THREE.TorusGeometry(0.3, 0.07, 16, 40).rotateY(Math.PI / 2)
+  const rim = () => new THREE.CylinderGeometry(0.18, 0.18, 0.05, 24).rotateZ(Math.PI / 2)
+  const panel = (w: number, h: number, d: number, r: number, x: number, y: number, z: number) =>
+    new RoundedBoxGeometry(w, h, d, 4, r).translate(x, y, z)
+  return [
+    { geo: sharedGeo("sw-rear", () => wheel().translate(0, 0.3, -0.58)), slot: "dark" },
+    { geo: sharedGeo("sw-front", () => wheel().translate(0, 0.3, 0.74)), slot: "dark" },
+    { geo: sharedGeo("sr-rear", () => rim().translate(0, 0.3, -0.58)), slot: "metal" },
+    { geo: sharedGeo("sr-front", () => rim().translate(0, 0.3, 0.74)), slot: "metal" },
+    { geo: sharedGeo("s-deck", () => panel(0.36, 0.08, 0.7, 0.03, 0, 0.4, 0.06)), slot: "paint" },
+    { geo: sharedGeo("s-tail", () => panel(0.5, 0.38, 0.7, 0.14, 0, 0.58, -0.38)), slot: "paint" },
+    { geo: sharedGeo("s-side-l", () => panel(0.06, 0.16, 0.55, 0.02, -0.2, 0.48, 0.02)), slot: "paint" },
+    { geo: sharedGeo("s-side-r", () => panel(0.06, 0.16, 0.55, 0.02, 0.2, 0.48, 0.02)), slot: "paint" },
+    { geo: sharedGeo("s-cowl", () => panel(0.48, 0.7, 0.32, 0.12, 0, 0.74, 0.5)), slot: "paint" },
+    { geo: sharedGeo("s-fender", () => new THREE.SphereGeometry(0.28, 20, 14).scale(0.85, 0.42, 1.15).translate(0, 0.5, 0.74)), slot: "paint" },
+    { geo: sharedGeo("s-seat", () => panel(0.32, 0.1, 0.62, 0.045, 0, 0.82, -0.2)), slot: "dark" },
+    { geo: sharedGeo("s-fork", () => new THREE.CylinderGeometry(0.028, 0.032, 0.62, 12).rotateX(0.28).translate(0, 0.72, 0.62)), slot: "metal" },
+    { geo: sharedGeo("s-stem", () => new THREE.CylinderGeometry(0.022, 0.022, 0.22, 8).translate(0, 1.02, 0.5)), slot: "metal" },
+    { geo: sharedGeo("s-bar", () => new THREE.CylinderGeometry(0.018, 0.018, 0.62, 10).rotateZ(Math.PI / 2).translate(0, 1.12, 0.48)), slot: "metal" },
+    { geo: sharedGeo("s-grip-l", () => new THREE.CylinderGeometry(0.026, 0.026, 0.12, 10).rotateZ(Math.PI / 2).translate(-0.34, 1.12, 0.48)), slot: "dark" },
+    { geo: sharedGeo("s-grip-r", () => new THREE.CylinderGeometry(0.026, 0.026, 0.12, 10).rotateZ(Math.PI / 2).translate(0.34, 1.12, 0.48)), slot: "dark" },
+    { geo: sharedGeo("s-mirror-l", () => new THREE.SphereGeometry(0.04, 12, 10).scale(1.6, 0.65, 0.7).translate(-0.4, 1.2, 0.52)), slot: "metal" },
+    { geo: sharedGeo("s-mirror-r", () => new THREE.SphereGeometry(0.04, 12, 10).scale(1.6, 0.65, 0.7).translate(0.4, 1.2, 0.52)), slot: "metal" },
+    { geo: sharedGeo("s-lamp", () => new THREE.SphereGeometry(0.08, 16, 12).scale(1.5, 0.75, 0.45).translate(0, 0.62, 0.66)), slot: "lamp" },
+    { geo: sharedGeo("s-tail-l", () => new RoundedBoxGeometry(0.08, 0.05, 0.03, 2, 0.012).translate(-0.14, 0.62, -0.74)), slot: "tail" },
+    { geo: sharedGeo("s-tail-r", () => new RoundedBoxGeometry(0.08, 0.05, 0.03, 2, 0.012).translate(0.14, 0.62, -0.74)), slot: "tail" },
+    { geo: sharedGeo("s-plate", () => new RoundedBoxGeometry(0.18, 0.1, 0.02, 2, 0.008).translate(0, 0.46, -0.74)), slot: "metal" },
+  ]
+}
+
 function scooterGeometry(): THREE.BufferGeometry {
-  return sharedGeo("scooter-baked", () =>
-    paintMerge([
-      { geo: new THREE.BoxGeometry(0.42, 0.28, 1.15).translate(0, 0.42, 0.02), color: "#f4f4f4" },
-      { geo: new THREE.BoxGeometry(0.46, 0.42, 0.36).translate(0, 0.58, 0.48), color: "#f4f4f4" },
-      { geo: new THREE.BoxGeometry(0.34, 0.1, 0.46).translate(0, 0.66, -0.16), color: "#1a1a1a" },
-      { geo: new THREE.CylinderGeometry(0.2, 0.2, 0.08, 12).rotateZ(Math.PI / 2).translate(0, 0.2, 0.52), color: "#151515" },
-      { geo: new THREE.CylinderGeometry(0.2, 0.2, 0.08, 12).rotateZ(Math.PI / 2).translate(0, 0.2, -0.48), color: "#151515" },
-      { geo: new THREE.BoxGeometry(0.36, 0.05, 0.12).translate(0, 0.78, 0.62), color: "#222" },
-      { geo: new THREE.BoxGeometry(0.12, 0.08, 0.06).translate(0, 0.62, 0.66), color: "#fff4cc" },
-      { geo: new THREE.BoxGeometry(0.16, 0.08, 0.04).translate(0, 0.48, -0.58), color: "#ff3b30" },
-    ]),
-  )
+  return sharedGeo("scooter-baked-v2", () => {
+    const colors: Record<ScooterSlot, string> = { paint: "#f2f2f4", dark: "#1a1a1a", metal: "#c8ccd1", lamp: "#fff6d0", tail: "#ff3b30" }
+    return paintMerge(scooterBits().map((bit) => ({ geo: bit.geo, color: colors[bit.slot] })))
+  })
 }
 
 export function makeScooter(color: number): THREE.Group {
   const g = new THREE.Group()
-  const paint = sharedMat("paint", `#${color.toString(16).padStart(6, "0")}`, 0.38, 0.45)
-  const body = new THREE.Mesh(sharedGeo("sco-body", () => new THREE.BoxGeometry(0.42, 0.28, 1.15)), paint)
-  body.position.set(0, 0.42, 0.02)
-  const front = new THREE.Mesh(sharedGeo("sco-front", () => new THREE.BoxGeometry(0.46, 0.46, 0.38)), paint)
-  front.position.set(0, 0.58, 0.5)
-  const seat = new THREE.Mesh(sharedGeo("sco-seat", () => new THREE.BoxGeometry(0.34, 0.1, 0.46)), sharedMat("seat", "#1c1c1c", 0.8, 0))
-  seat.position.set(0, 0.66, -0.16)
-  const wheel = sharedGeo("sco-wheel", () => new THREE.CylinderGeometry(0.2, 0.2, 0.08, 14))
-  const rubber = sharedMat("rubber", "#161616", 0.7, 0.1)
-  const w1 = new THREE.Mesh(wheel, rubber)
-  const w2 = new THREE.Mesh(wheel, rubber)
-  w1.rotation.z = Math.PI / 2
-  w2.rotation.z = Math.PI / 2
-  w1.position.set(0, 0.2, 0.52)
-  w2.position.set(0, 0.2, -0.48)
-  const bar = new THREE.Mesh(sharedGeo("sco-bar", () => new THREE.BoxGeometry(0.42, 0.05, 0.1)), sharedMat("bar", "#2a2a2a", 0.4, 0.6))
-  bar.position.set(0, 0.86, 0.58)
-  const lamp = new THREE.Mesh(
-    sharedGeo("sco-lamp", () => new THREE.BoxGeometry(0.14, 0.08, 0.05)),
-    new THREE.MeshStandardMaterial({ color: "#fff6d8", emissive: "#fff1c4", emissiveIntensity: 0.9 }),
-  )
-  lamp.position.set(0, 0.64, 0.7)
-  const tail = new THREE.Mesh(
-    sharedGeo("sco-tail", () => new THREE.BoxGeometry(0.16, 0.07, 0.04)),
-    new THREE.MeshStandardMaterial({ color: "#ff3b30", emissive: "#ff2a22", emissiveIntensity: 0.7 }),
-  )
-  tail.position.set(0, 0.5, -0.56)
-  g.add(body, front, seat, w1, w2, bar, lamp, tail)
+  const hex = `#${color.toString(16).padStart(6, "0")}`
+  const mats: Record<ScooterSlot, THREE.Material> = {
+    paint: sharedMat("paint", hex, 0.32, 0.55),
+    dark: sharedMat("seat", "#171717", 0.72, 0.05),
+    metal: sharedMat("chrome", "#d5d8dc", 0.25, 0.85),
+    lamp: new THREE.MeshStandardMaterial({ color: "#fff6d8", emissive: "#fff1c4", emissiveIntensity: 1.1 }),
+    tail: new THREE.MeshStandardMaterial({ color: "#ff3b30", emissive: "#ff2a22", emissiveIntensity: 0.9 }),
+  }
+  for (const bit of scooterBits()) g.add(new THREE.Mesh(bit.geo, mats[bit.slot]))
   return g
 }
 
 export function makeCar(color: number): THREE.Group {
   const g = new THREE.Group()
-  const paint = sharedMat("car", `#${color.toString(16).padStart(6, "0")}`, 0.32, 0.55)
-  const body = new THREE.Mesh(sharedGeo("car-body", () => new THREE.BoxGeometry(1.72, 0.48, 4.15)), paint)
-  body.position.set(0, 0.52, 0)
-  const cabin = new THREE.Mesh(
-    sharedGeo("car-cabin", () => new THREE.BoxGeometry(1.58, 0.52, 2.05)),
-    sharedMat("glass", "#9ec9de", 0.12, 0.2),
-  )
-  cabin.position.set(0, 0.95, -0.15)
-  const wheel = sharedGeo("car-wheel", () => new THREE.CylinderGeometry(0.32, 0.32, 0.18, 14))
-  const rubber = sharedMat("rubber", "#161616", 0.7, 0.1)
-  for (const [x, z] of [[-0.78, 1.25], [0.78, 1.25], [-0.78, -1.25], [0.78, -1.25]] as const) {
-    const w = new THREE.Mesh(wheel, rubber)
-    w.rotation.z = Math.PI / 2
-    w.position.set(x, 0.32, z)
-    g.add(w)
+  const hex = `#${color.toString(16).padStart(6, "0")}`
+  const paint = sharedMat("car", hex, 0.22, 0.62)
+  const glass = sharedMat("glass", "#9ec9de", 0.08, 0.15)
+  const rubber = sharedMat("rubber", "#141414", 0.7, 0.05)
+  const chrome = sharedMat("chrome", "#d5d8dc", 0.25, 0.85)
+  const body = new THREE.Mesh(sharedGeo("car-body", () => new RoundedBoxGeometry(1.78, 0.52, 4.25, 5, 0.16)), paint)
+  body.position.set(0, 0.58, 0)
+  const cabin = new THREE.Mesh(sharedGeo("car-cabin", () => new RoundedBoxGeometry(1.58, 0.5, 1.85, 4, 0.12)), glass)
+  cabin.position.set(0, 1.02, -0.18)
+  const bumperF = new THREE.Mesh(sharedGeo("car-bump-f", () => new RoundedBoxGeometry(1.7, 0.16, 0.12, 3, 0.04)), paint)
+  bumperF.position.set(0, 0.4, 2.12)
+  const bumperR = new THREE.Mesh(sharedGeo("car-bump-r", () => new RoundedBoxGeometry(1.7, 0.16, 0.12, 3, 0.04)), paint)
+  bumperR.position.set(0, 0.4, -2.12)
+  g.add(body, cabin, bumperF, bumperR)
+  const tire = sharedGeo("car-tire", () => new THREE.TorusGeometry(0.34, 0.09, 14, 28).rotateY(Math.PI / 2))
+  const rim = sharedGeo("car-rim", () => new THREE.CylinderGeometry(0.2, 0.2, 0.08, 20).rotateZ(Math.PI / 2))
+  for (const [x, z] of [[-0.82, 1.32], [0.82, 1.32], [-0.82, -1.32], [0.82, -1.32]] as const) {
+    const w = new THREE.Mesh(tire, rubber)
+    const hub = new THREE.Mesh(rim, chrome)
+    w.position.set(x, 0.34, z)
+    hub.position.set(x, 0.34, z)
+    g.add(w, hub)
   }
-  const lampMat = new THREE.MeshStandardMaterial({ color: "#fff6d8", emissive: "#fff1c4", emissiveIntensity: 0.85 })
-  const tailMat = new THREE.MeshStandardMaterial({ color: "#ff3b30", emissive: "#ff2a22", emissiveIntensity: 0.65 })
+  const lampMat = new THREE.MeshStandardMaterial({ color: "#fff6d8", emissive: "#fff1c4", emissiveIntensity: 1 })
+  const tailMat = new THREE.MeshStandardMaterial({ color: "#ff3b30", emissive: "#ff2a22", emissiveIntensity: 0.8 })
+  const lampGeo = sharedGeo("car-lamp", () => new THREE.SphereGeometry(0.09, 16, 12).scale(1.6, 0.7, 0.45))
+  const tailGeo = sharedGeo("car-tail", () => new THREE.SphereGeometry(0.07, 12, 10).scale(1.8, 0.7, 0.4))
   for (const x of [-0.55, 0.55]) {
-    const lamp = new THREE.Mesh(sharedGeo("car-lamp", () => new THREE.BoxGeometry(0.28, 0.12, 0.06)), lampMat)
-    lamp.position.set(x, 0.58, 2.08)
-    const tail = new THREE.Mesh(sharedGeo("car-tail", () => new THREE.BoxGeometry(0.32, 0.1, 0.06)), tailMat)
-    tail.position.set(x, 0.62, -2.08)
+    const lamp = new THREE.Mesh(lampGeo, lampMat)
+    lamp.position.set(x, 0.62, 2.12)
+    const tail = new THREE.Mesh(tailGeo, tailMat)
+    tail.position.set(x, 0.66, -2.12)
     g.add(lamp, tail)
   }
-  g.add(body, cabin)
   return g
 }
 
@@ -1035,41 +1099,89 @@ export function makePerson(color: string, withScooter: boolean, role = ""): THRE
   const rig = new THREE.Group()
   rig.name = "rig"
   const skinHex = ["#f3c7a5", "#e0ad86", "#c68642", "#8d5524"][Math.floor(hash(color + role) * 4)]
-  const skin = sharedMat("skin", skinHex, 0.62, 0)
-  const cloth = sharedMat("cloth", color, 0.7, 0)
+  const skin = sharedMat("skin", skinHex, 0.55, 0)
+  const cloth = sharedMat("cloth", color, 0.72, 0.02)
   const pantsHex = role === "警察" ? "#14283f" : hash(color + ":pants") > 0.5 ? "#2c3444" : "#3d4e6a"
-  const pants = sharedMat("pants", pantsHex, 0.8, 0)
-  const shoes = sharedMat("shoes", "#1a1a1a", 0.55, 0.1)
+  const pants = sharedMat("pants", pantsHex, 0.78, 0)
+  const shoes = sharedMat("shoes", "#1a1a1a", 0.45, 0.15)
   const hairHex = hash(color + ":hair") > 0.82 ? "#d8d2cc" : hash(color + ":hair") > 0.5 ? "#3a2a22" : "#1a120e"
-  const hair = sharedMat("hair", hairHex, 0.65, 0.05)
+  const hairMat = sharedMat("hair", hairHex, 0.45, 0.08)
+  const eyeWhite = sharedMat("eye", "#f7f4ef", 0.3, 0)
+  const pupil = sharedMat("pupil", "#1a120e", 0.4, 0)
 
-  const legGeo = sharedGeo("leg", () => new THREE.CapsuleGeometry(0.07, 0.36, 3, 6).translate(0, -0.26, 0))
-  const shoeGeo = sharedGeo("shoe", () => new THREE.BoxGeometry(0.12, 0.06, 0.22).translate(0, -0.5, 0.03))
-  const armGeo = sharedGeo("arm", () => new THREE.CapsuleGeometry(0.055, 0.32, 3, 6).translate(0, -0.22, 0))
+  const thighGeo = sharedGeo("thigh", () => new THREE.CapsuleGeometry(0.075, 0.28, 6, 16).translate(0, -0.2, 0))
+  const shinGeo = sharedGeo("shin", () => new THREE.CapsuleGeometry(0.06, 0.26, 6, 16).translate(0, -0.18, 0))
+  const shoeGeo = sharedGeo("shoe", () => new RoundedBoxGeometry(0.12, 0.07, 0.24, 2, 0.02).translate(0, -0.36, 0.04))
+  const upperGeo = sharedGeo("upper-arm", () => new THREE.CapsuleGeometry(0.05, 0.22, 5, 14).translate(0, -0.16, 0))
+  const foreGeo = sharedGeo("fore-arm", () => new THREE.CapsuleGeometry(0.042, 0.2, 5, 14).translate(0, -0.14, 0))
+  const handGeo = sharedGeo("hand", () => new THREE.SphereGeometry(0.045, 12, 10))
+
   for (const side of [-1, 1]) {
     const leg = new THREE.Group()
     leg.name = side < 0 ? "legL" : "legR"
-    leg.position.set(side * 0.1, 0.86, 0)
-    leg.add(new THREE.Mesh(legGeo, pants), new THREE.Mesh(shoeGeo, shoes))
-    const arm = new THREE.Mesh(armGeo, cloth)
+    leg.position.set(side * 0.12, 0.92, 0)
+    leg.add(new THREE.Mesh(thighGeo, pants))
+    const shin = new THREE.Group()
+    shin.name = side < 0 ? "shinL" : "shinR"
+    shin.position.set(0, -0.4, 0)
+    shin.add(new THREE.Mesh(shinGeo, pants))
+    shin.add(new THREE.Mesh(shoeGeo, shoes))
+    leg.add(shin)
+
+    const arm = new THREE.Group()
     arm.name = side < 0 ? "armL" : "armR"
-    arm.position.set(side * 0.24, 1.28, 0)
+    arm.position.set(side * 0.28, 1.36, 0)
+    arm.add(new THREE.Mesh(upperGeo, cloth))
+    const fore = new THREE.Group()
+    fore.name = side < 0 ? "foreL" : "foreR"
+    fore.position.set(0, -0.32, 0)
+    fore.add(new THREE.Mesh(foreGeo, skin))
+    const hand = new THREE.Mesh(handGeo, skin)
+    hand.position.set(0, -0.28, 0)
+    fore.add(hand)
+    arm.add(fore)
     rig.add(leg, arm)
   }
-  const torso = new THREE.Mesh(sharedGeo("torso", () => new THREE.BoxGeometry(0.4, 0.46, 0.22)), cloth)
-  torso.position.y = 1.14
-  torso.name = "torso"
-  const head = new THREE.Mesh(sharedGeo("head", () => new THREE.SphereGeometry(0.13, 12, 10)), skin)
-  head.position.y = 1.52
-  head.name = "head"
-  const hairMesh = new THREE.Mesh(sharedGeo("hair", () => new THREE.SphereGeometry(0.135, 12, 8).scale(1, 0.75, 1.05)), hair)
-  hairMesh.position.y = 1.6
-  rig.add(torso, head, hairMesh)
-  if (role === "警察") {
-    const cap = new THREE.Mesh(sharedGeo("cap", () => new THREE.CylinderGeometry(0.12, 0.14, 0.08, 10)), sharedMat("cap", "#123055", 0.5, 0.1))
-    cap.position.y = 1.66
-    rig.add(cap)
+
+  const hips = new THREE.Mesh(sharedGeo("hips", () => new THREE.SphereGeometry(0.13, 18, 14).scale(1.55, 0.75, 1.05)), pants)
+  hips.position.y = 0.9
+  const torso = new THREE.Mesh(sharedGeo("torso", () => new THREE.CapsuleGeometry(0.15, 0.32, 8, 20)), cloth)
+  torso.position.y = 1.16
+  const shoulder = new THREE.Mesh(sharedGeo("shoulder", () => new THREE.CapsuleGeometry(0.075, 0.36, 6, 14).rotateZ(Math.PI / 2)), cloth)
+  shoulder.position.y = 1.36
+  const neck = new THREE.Mesh(sharedGeo("neck", () => new THREE.CylinderGeometry(0.055, 0.065, 0.1, 12)), skin)
+  neck.position.y = 1.44
+  const headPivot = new THREE.Group()
+  headPivot.position.y = 1.52
+  headPivot.name = "head"
+  const skull = new THREE.Mesh(sharedGeo("skull", () => new THREE.SphereGeometry(0.125, 28, 22)), skin)
+  const hairMesh = new THREE.Mesh(sharedGeo("hair", () => new THREE.SphereGeometry(0.138, 24, 18).scale(1.08, 0.95, 1.12)), hairMat)
+  hairMesh.position.set(0, 0.045, -0.01)
+  const bang = new THREE.Mesh(sharedGeo("bang", () => new THREE.SphereGeometry(0.09, 16, 12).scale(1.3, 0.55, 0.7)), hairMat)
+  bang.position.set(0, 0.06, 0.07)
+  for (const side of [-1, 1]) {
+    const white = new THREE.Mesh(sharedGeo("eye-w", () => new THREE.SphereGeometry(0.022, 10, 8)), eyeWhite)
+    white.position.set(side * 0.04, 0.01, 0.11)
+    const dot = new THREE.Mesh(sharedGeo("eye-d", () => new THREE.SphereGeometry(0.01, 8, 6)), pupil)
+    dot.position.set(side * 0.04, 0.01, 0.125)
+    headPivot.add(white, dot)
   }
+  const nose = new THREE.Mesh(sharedGeo("nose", () => new THREE.SphereGeometry(0.018, 8, 6).scale(0.8, 1.1, 1.2)), skin)
+  nose.position.set(0, -0.02, 0.12)
+  headPivot.add(skull, hairMesh, bang, nose)
+  if (hash(color + ":long") > 0.62) {
+    const long = new THREE.Mesh(sharedGeo("long-hair", () => new THREE.CapsuleGeometry(0.11, 0.18, 4, 12)), hairMat)
+    long.position.set(0, -0.08, -0.04)
+    headPivot.add(long)
+  }
+  if (role === "警察") {
+    const cap = new THREE.Mesh(sharedGeo("cap", () => new THREE.CylinderGeometry(0.11, 0.13, 0.07, 16)), sharedMat("cap", "#123055", 0.45, 0.1))
+    cap.position.y = 0.12
+    const brim = new THREE.Mesh(sharedGeo("brim", () => new RoundedBoxGeometry(0.16, 0.015, 0.1, 2, 0.005)), sharedMat("cap", "#123055", 0.45, 0.1))
+    brim.position.set(0, 0.09, 0.08)
+    headPivot.add(cap, brim)
+  }
+  rig.add(hips, torso, shoulder, neck, headPivot)
   g.add(rig)
   if (withScooter) {
     const sco = makeScooter(0x2b3038)
@@ -1086,12 +1198,20 @@ export function posePerson(group: THREE.Object3D, t: number, moving: boolean, ri
   const legR = group.getObjectByName("legR")
   const armL = group.getObjectByName("armL")
   const armR = group.getObjectByName("armR")
+  const shinL = group.getObjectByName("shinL")
+  const shinR = group.getObjectByName("shinR")
+  const foreL = group.getObjectByName("foreL")
+  const foreR = group.getObjectByName("foreR")
   const ride = group.getObjectByName("ride")
   if (ride) ride.visible = riding
-  if (rig) rig.position.y = riding ? 0.5 : 0
+  if (rig) rig.position.y = riding ? 0.06 : 0
   const swing = moving && !riding ? Math.sin(t * 8) : 0
-  if (legL) legL.rotation.x = riding ? 1.15 : swing * 0.75
-  if (legR) legR.rotation.x = riding ? 1.15 : -swing * 0.75
-  if (armL) armL.rotation.x = riding ? 0.5 : -swing * 0.55
-  if (armR) armR.rotation.x = riding ? 0.5 : swing * 0.55
+  if (legL) legL.rotation.x = riding ? 1.25 : swing * 0.7
+  if (legR) legR.rotation.x = riding ? 1.25 : -swing * 0.7
+  if (shinL) shinL.rotation.x = riding ? -1.45 : Math.max(0, -swing) * 0.85
+  if (shinR) shinR.rotation.x = riding ? -1.45 : Math.max(0, swing) * 0.85
+  if (armL) armL.rotation.x = riding ? 0.35 : -swing * 0.55
+  if (armR) armR.rotation.x = riding ? 0.35 : swing * 0.55
+  if (foreL) foreL.rotation.x = riding ? -0.8 : -0.25
+  if (foreR) foreR.rotation.x = riding ? -0.8 : -0.25
 }
