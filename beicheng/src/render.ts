@@ -410,7 +410,16 @@ export async function createCity(
       const imp = state.physics.agentImpacts.get(a.id)
       const moving = !imp && a.goal?.stage === "go"
       rig.group.position.set(a.x, 0, a.z)
-      rig.group.rotation.y = imp ? imp.fallYaw : a.yaw
+      const targetYaw = imp ? imp.fallYaw : a.yaw
+      if (Number.isNaN(rig.visualYaw)) {
+        rig.visualYaw = targetYaw
+      } else {
+        let diff = targetYaw - rig.visualYaw
+        while (diff > Math.PI) diff -= Math.PI * 2
+        while (diff < -Math.PI) diff += Math.PI * 2
+        rig.visualYaw += diff * (1 - Math.exp(-dt * (imp ? 18 : 10)))
+      }
+      rig.group.rotation.y = rig.visualYaw
       posePerson(rig, dt, moving, !imp && a.riding, imp ? imp.fall : 0)
     }
 
@@ -508,7 +517,14 @@ export async function createCity(
         state.player.yaw,
         onScooter && activeVehicle ? activeVehicle.roll : 0,
       )
-      posePerson(playerRig, dt, !driving && state.player.speed > 0.35, onScooter)
+      posePerson(
+        playerRig,
+        dt,
+        !driving && state.player.speed > 0.25,
+        onScooter,
+        0,
+        state.player.speed / 5.5,
+      )
     }
 
     // 更新碰撞火花與灰塵粒子

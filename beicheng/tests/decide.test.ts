@@ -1,4 +1,4 @@
-import { makeOpenNav } from "../src/nav.ts"
+import { findPath, makeOpenNav } from "../src/nav.ts"
 import { decide, stepMinutes, type Sim } from "../src/sim.ts"
 import { DAYS_PER_YEAR, type Agent, type Place } from "../src/types.ts"
 
@@ -179,5 +179,51 @@ assert(aText !== bText, "兩個人過了四十分鐘，記憶不該一樣")
 assert(traveler.memory.some((m) => m.kind === "ate"), "餓的人應該真的去吃")
 assert(sleeper.needs.fatigue < 0.98, "想睡的人疲勞應該下降")
 assert(!aText.includes("固定路線"), "模擬不使用固定路線腳本")
+
+// 60 FPS 小步長（約 0.00417 遊戲分鐘/幀）下，NPC 應穩定前進不該原地前後抖動或卡死
+{
+  const smoothWalker = agent({
+    id: "smooth-npc",
+    name: "順行路人",
+    x: 4,
+    z: 4,
+    needs: { hunger: 0.95, fatigue: 0.1, social: 0.1, fun: 0.1, bladder: 0.05 },
+    money: 400,
+    homeId: "home",
+  })
+  const farShop = place({ id: "far", name: "遠方麵店", cat: "food", x: 34, z: 18, price: 90 })
+  const smoothSim = sim([smoothWalker], [home, farShop], 18 * 60)
+  let prevX = smoothWalker.x
+  let prevZ = smoothWalker.z
+  let reversals = 0
+  let prevDx = 0
+  let prevDz = 0
+  for (let frame = 0; frame < 360; frame++) {
+    stepMinutes(smoothSim, 1 / 240)
+    const dx = smoothWalker.x - prevX
+    const dz = smoothWalker.z - prevZ
+    if (Math.hypot(dx, dz) > 0.001 && Math.hypot(prevDx, prevDz) > 0.001) {
+      if (dx * prevDx + dz * prevDz < 0) reversals++
+    }
+    if (Math.hypot(dx, dz) > 0.001) {
+      prevDx = dx
+      prevDz = dz
+    }
+    prevX = smoothWalker.x
+    prevZ = smoothWalker.z
+  }
+  const distAfter = Math.hypot(smoothWalker.x - farShop.x, smoothWalker.z - farShop.z)
+  assert(reversals === 0, `60 FPS 下 NPC 不該來回折返，實際折返次數=${reversals}`)
+  assert(distAfter < 10, `60 FPS 跑 360 幀後應穩定接近目的地，目前距離=${distAfter.toFixed(2)}`)
+}
+
+// 尋路視線拉直（String-pulling）：繞過障礙後應以平滑任意連續角度行走，不鎖死在 4/8 向網格階梯
+{
+  const nav = makeOpenNav(30, 30, 2.6, 0, 0)
+  // 中間放一小塊障礙牆
+  for (let j = 8; j <= 12; j++) nav.blocked[j * nav.w + 10] = 1
+  const path = findPath(nav, 6, 12, 58, 36)
+  assert(path !== null && path.length <= 4, `視線拉直後轉折點應極精簡，得到 ${path?.length ?? 0} 個點`)
+}
 
 console.log("北城模擬測試通過")

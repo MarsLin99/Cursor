@@ -136,4 +136,17 @@ const nav = makeOpenNav(40, 40, 2.5, -50, -50)
   assert.ok(npc.z > 2.3, "被撞行人應被推向前方")
 }
 
+// 7. Right steering turns toward screen-right (-X when facing +Z in Three.js Y-up), Left turns toward +X
+{
+  const world = buildPhysicsWorld({ bounds: { minX: -50, maxX: 50, minZ: -50, maxZ: 50 }, buildings: [] })
+  const carR = initVehiclePhysics({ id: "car-r", kind: "car", x: 0, z: 0, yaw: 0, speed: 10, color: 0xffffff })
+  const carL = initVehiclePhysics({ id: "car-l", kind: "car", x: 10, z: 0, yaw: 0, speed: 10, color: 0xffffff })
+  for (let i = 0; i < 25; i++) {
+    stepVehicles([carR], "car-r", { throttle: 0.5, steer: 1, brake: false }, world, nav, 0.025)
+    stepVehicles([carL], "car-l", { throttle: 0.5, steer: -1, brake: false }, world, nav, 0.025)
+  }
+  assert.ok(carR.x < -0.5, `按右轉時面對 +Z 應轉往畫面右方 -X（實際 x=${carR.x.toFixed(2)}）`)
+  assert.ok(carL.x > 10.5, `按左轉時面對 +Z 應轉往畫面左方 +X（實際 x=${carL.x.toFixed(2)}）`)
+}
+
 console.log("北城物理測試通過")

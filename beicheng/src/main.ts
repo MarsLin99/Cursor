@@ -66,6 +66,8 @@ let timeScale = 1
 let cameraYaw = 0.0
 let camDist = 4.2
 let camShake = 0
+let playerVx = 0
+let playerVz = 0
 let dragging = false
 let lastX = 0
 let bust = 0
@@ -435,10 +437,11 @@ function ride() {
     player.vehicleId = null
     player.speed = 0
     if (v) {
-      const rx = Math.cos(v.yaw)
-      const rz = -Math.sin(v.yaw)
+      // 臺灣左駕：左側車門方向為 (+cos(yaw), -sin(yaw))
+      const lx = Math.cos(v.yaw)
+      const lz = -Math.sin(v.yaw)
       const sideDist = v.halfW + 0.72
-      const leftExit = moveWalkerPhysics(v.x, v.z, -rx * sideDist, -rz * sideDist, 0.34, vehicles, physics, sim.nav)
+      const leftExit = moveWalkerPhysics(v.x, v.z, lx * sideDist, lz * sideDist, 0.34, vehicles, physics, sim.nav)
       player.x = leftExit.x
       player.z = leftExit.z
     }
@@ -516,6 +519,8 @@ function movePlayer(dt: number, now: number) {
   }
 
   if (activeVeh) {
+    playerVx = 0
+    playerVz = 0
     player.x = activeVeh.x
     player.z = activeVeh.z
     player.yaw = activeVeh.yaw
@@ -527,21 +532,59 @@ function movePlayer(dt: number, now: number) {
   sound.updateEngine(false, false, 0, false)
   const fx = Math.sin(cameraYaw)
   const fz = Math.cos(cameraYaw)
-  const rx = Math.cos(cameraYaw)
-  const rz = -Math.sin(cameraYaw)
+  // Three.js 右手座標系（+Y 朝上）：前向向量 F × Up = (-cos(yaw), 0, sin(yaw)) 才是畫面右方
+  const rx = -Math.cos(cameraYaw)
+  const rz = Math.sin(cameraYaw)
   let mx = fx * forward + rx * strafe
   let mz = fz * forward + rz * strafe
-  const len = Math.hypot(mx, mz)
-  if (len > 0.001) {
-    mx /= len
-    mz /= len
-    const speed = keys.has("ShiftLeft") || keys.has("ShiftRight") ? 9.6 : 5.8
-    const next = moveWalkerPhysics(player.x, player.z, mx * speed * dt, mz * speed * dt, 0.34, vehicles, physics, sim.nav, sim.agents)
-    player.speed = Math.hypot(next.x - player.x, next.z - player.z) / Math.max(dt, 0.001)
+  const inputLen = Math.hypot(mx, mz)
+  const maxSpeed = keys.has("ShiftLeft") || keys.has("ShiftRight") ? 9.6 : 5.8
+  let targetVx = 0
+  let targetVz = 0
+  if (inputLen > 0.001) {
+    const scale = Math.min(1, inputLen) / inputLen
+    mx *= scale
+    mz *= scale
+    targetVx = mx * maxSpeed
+    targetVz = mz * maxSpeed
+  }
+
+  // 連續平滑加減速與慣性過渡：不鎖死 4 向或 8 向，切換方向時沿順滑弧線無段轉向
+  const blend = 1 - Math.exp(-dt * (inputLen > 0.001 ? 10.5 : 12.5))
+  playerVx += (targetVx - playerVx) * blend
+  playerVz += (targetVz - playerVz) * blend
+
+  const speed = Math.hypot(playerVx, playerVz)
+  if (speed > 0.06) {
+    const next = moveWalkerPhysics(
+      player.x,
+      player.z,
+      playerVx * dt,
+      playerVz * dt,
+      0.34,
+      vehicles,
+      physics,
+      sim.nav,
+      sim.agents,
+    )
+    const movedX = next.x - player.x
+    const movedZ = next.z - player.z
+    player.speed = Math.hypot(movedX, movedZ) / Math.max(dt, 0.001)
     player.x = next.x
     player.z = next.z
-    player.yaw = Math.atan2(mx, mz)
+    // 實際貼牆滑行時同步衰減被擋方向的速度分量，避免離牆時突然暴衝
+    if (dt > 0.0005 && player.speed < speed * 0.85) {
+      playerVx = movedX / dt
+      playerVz = movedZ / dt
+    }
+    const desiredYaw = Math.atan2(playerVx, playerVz)
+    let yawDiff = desiredYaw - player.yaw
+    while (yawDiff > Math.PI) yawDiff -= Math.PI * 2
+    while (yawDiff < -Math.PI) yawDiff += Math.PI * 2
+    player.yaw += yawDiff * (1 - Math.exp(-dt * 14))
   } else {
+    playerVx = 0
+    playerVz = 0
     player.speed = 0
   }
 }
@@ -584,11 +627,12 @@ function police(dt: number) {
 function updateCamera(dt: number) {
   const activeVeh = player.mode === "drive" ? vehicles.find((v) => v.id === player.vehicleId) ?? null : null
   const inCar = activeVeh?.kind === "car"
-  if (!dragging && playing) {
+  // 僅在駕駛載具移動時自動回正鏡頭；步行時維持自由視角，讓斜向、側走與退後皆能順暢無段移動不搶視角
+  if (!dragging && playing && activeVeh && Math.abs(activeVeh.speed) > 0.35) {
     let delta = player.yaw - cameraYaw
     while (delta > Math.PI) delta -= Math.PI * 2
     while (delta < -Math.PI) delta += Math.PI * 2
-    cameraYaw += delta * (1 - Math.exp(-dt * (player.mode === "drive" ? 4.2 : 2.2)))
+    cameraYaw += delta * (1 - Math.exp(-dt * 4.2))
   }
   const distWanted = inCar ? camDist + 3.0 : player.mode === "drive" ? camDist + 1.8 : camDist
   const fx = Math.sin(cameraYaw)
@@ -714,6 +758,8 @@ function applyState(data: ReturnType<typeof snapshot>) {
   if (data.civic) sim.civic = data.civic
   ensureCivic(sim)
   player = data.player
+  playerVx = 0
+  playerVz = 0
   vehicles = data.vehicles.map((v) => ensureVehiclePhysics(v))
   missions = data.missions
   cameraYaw = data.cameraYaw
@@ -764,6 +810,11 @@ function bind() {
     }
   })
   window.addEventListener("keyup", (event) => keys.delete(event.code))
+  window.addEventListener("blur", () => {
+    keys.clear()
+    playerVx = 0
+    playerVz = 0
+  })
   view.addEventListener("pointerdown", (event) => {
     dragging = true
     lastX = event.clientX

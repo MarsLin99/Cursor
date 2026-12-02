@@ -382,7 +382,7 @@ function ensurePath(sim: Sim, a: Agent) {
   let tx = goal.x
   let tz = goal.z
   if (goal.viaX !== undefined && goal.viaZ !== undefined) {
-    if (Math.hypot(a.x - goal.viaX, a.z - goal.viaZ) < 4.2) {
+    if (Math.hypot(a.x - goal.viaX, a.z - goal.viaZ) < 4.5) {
       goal.viaX = undefined
       goal.viaZ = undefined
     } else {
@@ -390,7 +390,7 @@ function ensurePath(sim: Sim, a: Agent) {
       tz = goal.viaZ
     }
   }
-  if (Math.hypot(a.x - tx, a.z - tz) < 3.2 && tx === goal.x && tz === goal.z) {
+  if (Math.hypot(a.x - tx, a.z - tz) < 3.4 && tx === goal.x && tz === goal.z) {
     goal.stage = "do"
     return
   }
@@ -402,7 +402,8 @@ function ensurePath(sim: Sim, a: Agent) {
     return
   }
   goal.path = path
-  goal.pathI = 0
+  // findPath 的 path[0] 是起點格中心，可能落在角色身後；若已靠近則直接從 path[1] 往前走，避免原地折返
+  goal.pathI = path.length > 1 && Math.hypot(path[0].x - a.x, path[0].z - a.z) < sim.nav.cell * 1.15 ? 1 : 0
 }
 
 function moveAgent(sim: Sim, a: Agent, dt: number) {
@@ -425,23 +426,25 @@ function moveAgent(sim: Sim, a: Agent, dt: number) {
   const rush = isRush(sim.minute) ? 0.78 : 1
   const mpm =
     goal.kind === "follow" || goal.kind === "accompany" ? (grown ? 78 : 16) : a.riding ? 72 * congestion * rush : (grown ? 22 : 14) * rush
-  let budget = mpm * dt
+  const expected = mpm * dt
+  let budget = expected
   const beforeX = a.x
   const beforeZ = a.z
-  while (budget > 0 && goal.pathI < goal.path.length) {
+  let blocked = false
+  while (budget > 0.0001 && goal.pathI < goal.path.length) {
     const p = goal.path[goal.pathI]
     const dx = p.x - a.x
     const dz = p.z - a.z
     const d = Math.hypot(dx, dz)
-    if (d < 1.15) {
+    if (d < 1.05) {
       goal.pathI++
       continue
     }
     const step = Math.min(budget, d)
-    const next = tryMove(sim.nav, a.x, a.z, (dx / d) * step, (dz / d) * step, 0.34)
-    if (next.x === a.x && next.z === a.z) {
-      goal.stuck += 1
-      goal.path = []
+    const next = tryMove(sim.nav, a.x, a.z, (dx / d) * step, (dz / d) * step, 0.3)
+    const stepMoved = Math.hypot(next.x - a.x, next.z - a.z)
+    if (stepMoved < step * 0.2) {
+      blocked = true
       break
     }
     a.yaw = Math.atan2(next.x - a.x, next.z - a.z)
@@ -450,14 +453,34 @@ function moveAgent(sim: Sim, a: Agent, dt: number) {
     budget -= step
   }
   if (goal.pathI >= goal.path.length && goal.path.length > 0) {
-    if (dist(a, goal) < 4) goal.stage = "do"
-    else goal.path = []
+    if (goal.viaX !== undefined && goal.viaZ !== undefined && Math.hypot(a.x - goal.viaX, a.z - goal.viaZ) < 5.5) {
+      goal.viaX = undefined
+      goal.viaZ = undefined
+      goal.path = []
+      goal.pathI = 0
+    } else {
+      // 已抵達尋路終點（店家門口最近可行格），直接進入執行階段，避免在門前重複重算路徑來回抖動
+      goal.stage = "do"
+      goal.stuck = 0
+    }
+    return
   }
-  if (Math.hypot(a.x - beforeX, a.z - beforeZ) < 0.25 && remain > 4) goal.stuck += 1
-  else goal.stuck = 0
-  if (goal.stuck >= 4) {
+  const moved = Math.hypot(a.x - beforeX, a.z - beforeZ)
+  if ((blocked || (expected > 0.001 && moved < expected * 0.25)) && remain > 4) {
+    goal.stuck += dt
+  } else {
+    goal.stuck = Math.max(0, goal.stuck - dt * 2)
+  }
+  if (goal.stuck >= 0.45) {
     goal.path = []
+    goal.pathI = 0
     goal.stuck = 0
+    // 若在狹角卡住，嘗試推回最近可行格，若仍無解則重新決策
+    const free = findPath(sim.nav, a.x, a.z, goal.x, goal.z)
+    if (!free || free.length <= 1) {
+      a.goal = null
+      a.riding = false
+    }
   }
 }
 

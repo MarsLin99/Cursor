@@ -64,12 +64,15 @@ export function nearestFree(nav: NavGrid, x: number, z: number, maxCells = 8): {
   return null
 }
 
-export function lineFree(nav: NavGrid, x0: number, z0: number, x1: number, z1: number): boolean {
+export function lineFree(nav: NavGrid, x0: number, z0: number, x1: number, z1: number, radius = 0): boolean {
   const dist = Math.hypot(x1 - x0, z1 - z0)
-  const steps = Math.max(1, Math.ceil(dist / (nav.cell * 0.45)))
+  const stepSize = radius > 0 ? Math.min(nav.cell * 0.3, radius * 0.9) : nav.cell * 0.45
+  const steps = Math.max(1, Math.ceil(dist / Math.max(0.25, stepSize)))
   for (let i = 0; i <= steps; i++) {
     const t = i / steps
-    if (blockedAt(nav, x0 + (x1 - x0) * t, z0 + (z1 - z0) * t)) return false
+    const x = x0 + (x1 - x0) * t
+    const z = z0 + (z1 - z0) * t
+    if (radius > 0 ? circleBlocked(nav, x, z, radius) : blockedAt(nav, x, z)) return false
   }
   return true
 }
@@ -123,6 +126,25 @@ function simplify(pts: { x: number; z: number }[]): { x: number; z: number }[] {
   return out
 }
 
+function smoothPath(nav: NavGrid, pts: { x: number; z: number }[]): { x: number; z: number }[] {
+  if (pts.length <= 2) return pts
+  // String-pulling 視線拉直：消除網格階梯感，讓 NPC 以任意連續角度順暢直行與過彎
+  const out: { x: number; z: number }[] = [pts[0]]
+  let cur = 0
+  while (cur < pts.length - 1) {
+    let next = cur + 1
+    for (let probe = pts.length - 1; probe > cur + 1; probe--) {
+      if (lineFree(nav, pts[cur].x, pts[cur].z, pts[probe].x, pts[probe].z, 0.44)) {
+        next = probe
+        break
+      }
+    }
+    out.push(pts[next])
+    cur = next
+  }
+  return out
+}
+
 export function findPath(
   nav: NavGrid,
   x0: number,
@@ -133,7 +155,7 @@ export function findPath(
   const start = nearestFree(nav, x0, z0, 7)
   const goal = nearestFree(nav, x1, z1, 9)
   if (!start || !goal) return null
-  if (lineFree(nav, start.x, start.z, goal.x, goal.z)) return [start, goal]
+  if (lineFree(nav, start.x, start.z, goal.x, goal.z, 0.42)) return [start, goal]
   const s = cellOf(nav, start.x, start.z)
   const g = cellOf(nav, goal.x, goal.z)
   if (s.i === g.i && s.j === g.j) return [goal]
@@ -180,7 +202,7 @@ export function findPath(
         c = came[c]
       }
       pts.reverse()
-      return simplify(pts)
+      return smoothPath(nav, simplify(pts))
     }
     const ci = cur % nav.w
     const cj = (cur - ci) / nav.w

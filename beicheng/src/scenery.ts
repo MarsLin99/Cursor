@@ -42,6 +42,8 @@ export interface PersonRig {
   idleAction: THREE.AnimationAction | null
   walkAction: THREE.AnimationAction | null
   active: "idle" | "walk"
+  walkWeight: number
+  visualYaw: number
   bones: {
     hips?: THREE.Object3D
     spine?: THREE.Object3D
@@ -1663,7 +1665,7 @@ export function makePerson(
     ride = sco
   }
 
-  return { group, mixer, idleAction, walkAction, active: "idle", bones, restY, ride }
+  return { group, mixer, idleAction, walkAction, active: "idle", walkWeight: 0, visualYaw: Number.NaN, bones, restY, ride }
 }
 
 const _qRoot = new THREE.Quaternion()
@@ -1689,6 +1691,7 @@ export function posePerson(
   moving: boolean,
   riding: boolean,
   fallProgress = 0,
+  speedRatio = 1,
 ) {
   if (rig.ride) rig.ride.root.visible = riding
   const body = rig.group.getObjectByName("rig")
@@ -1706,6 +1709,7 @@ export function posePerson(
   if (riding) {
     if (rig.active !== "idle") {
       rig.active = "idle"
+      rig.walkWeight = 0
       rig.walkAction?.setEffectiveWeight(0)
       rig.idleAction?.setEffectiveWeight(1)
     }
@@ -1730,16 +1734,13 @@ export function posePerson(
   }
 
   if (body) body.position.set(0, 0, 0)
-  const want: "idle" | "walk" = moving ? "walk" : "idle"
-  if (want !== rig.active && rig.idleAction && rig.walkAction && rig.idleAction !== rig.walkAction) {
-    rig.active = want
-    if (want === "walk") {
-      rig.walkAction.setEffectiveWeight(1)
-      rig.idleAction.setEffectiveWeight(0)
-    } else {
-      rig.idleAction.setEffectiveWeight(1)
-      rig.walkAction.setEffectiveWeight(0)
-    }
+  const targetWeight = moving ? 1 : 0
+  rig.walkWeight += (targetWeight - rig.walkWeight) * (1 - Math.exp(-dt * 11))
+  rig.active = rig.walkWeight > 0.5 ? "walk" : "idle"
+  if (rig.idleAction && rig.walkAction && rig.idleAction !== rig.walkAction) {
+    rig.walkAction.setEffectiveWeight(rig.walkWeight)
+    rig.idleAction.setEffectiveWeight(1 - rig.walkWeight)
   }
-  rig.mixer.update(dt * (moving ? 1.15 : 1))
+  const rate = 1 + rig.walkWeight * (Math.max(0.55, Math.min(1.75, speedRatio)) * 1.15 - 1)
+  rig.mixer.update(dt * rate)
 }

@@ -387,8 +387,8 @@ function closestPointOnSegment(px: number, pz: number, s: StaticSegment): { x: n
 function applySuspensionJolt(v: VehicleBody, nx: number, nz: number, strength: number) {
   const fx = Math.sin(v.yaw)
   const fz = Math.cos(v.yaw)
-  const rx = fz
-  const rz = -fx
+  const rx = -fz
+  const rz = fx
   const fwdHit = nx * fx + nz * fz
   const sideHit = nx * rx + nz * rz
   const s = Math.min(1.5, strength)
@@ -647,8 +647,8 @@ export function stepVehicles(
       const isCar = v.kind === "car"
       const fx = Math.sin(v.yaw)
       const fz = Math.cos(v.yaw)
-      const rx = fz
-      const rz = -fx
+      const rx = -fz
+      const rz = fx
 
       let vFwd = v.vx * fx + v.vz * fz
       let vLat = v.vx * rx + v.vz * rz
@@ -691,10 +691,10 @@ export function stepVehicles(
 
         vFwd = Math.max(maxRev, Math.min(maxFwd, vFwd))
 
-        // Ackermann steering coupled to speed
+        // Ackermann 轉向：右手座標系下右轉 (+steer) 應使 yaw 減小、左轉 (-steer) 使 yaw 增加
         const speedFactor = Math.min(1, Math.abs(vFwd) / 3.2)
         const dir = vFwd >= -0.05 ? 1 : -1
-        const turnRate = (isCar ? 2.15 : 2.65) * v.steer * dir * speedFactor
+        const turnRate = -(isCar ? 2.15 : 2.65) * v.steer * dir * speedFactor
         v.omega += (turnRate - v.omega) * Math.min(1, h * (input.brake ? 5 : 11))
 
         // Tire lateral grip (drift slightly when handbraking or turning hard at high speed)
