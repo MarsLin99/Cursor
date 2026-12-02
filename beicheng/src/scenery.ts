@@ -1,6 +1,6 @@
 import * as THREE from "three"
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js"
-import { cloneSkinned, cloneStatic, pbrSurface, type AssetBank } from "./assets"
+import { cloneSkinned, cloneStatic, pbrSurface, type AssetBank, type OutfitPalette } from "./assets"
 import type { KnockProp, StaticCircle } from "./physics"
 import type { GameMap } from "./types"
 import { hash } from "./types"
@@ -44,6 +44,8 @@ export interface PersonRig {
   active: "idle" | "walk"
   walkWeight: number
   visualYaw: number
+  heightScale: number
+  widthScale: number
   bones: {
     hips?: THREE.Object3D
     spine?: THREE.Object3D
@@ -332,8 +334,19 @@ function roofMesh(pts: [number, number][], y: number, mat: THREE.Material): THRE
  * - historic: 中山堂／臺北歷史公有建築（淺灰綠磁磚與高拱窗）
  * - shopfront: 臺北 1F 騎樓玻璃櫥窗、鋁門框與鐵捲門店面層
  */
+type FacadeStyle =
+  | "tile-cream"
+  | "tile-terracotta"
+  | "tile-slate"
+  | "glass"
+  | "redhouse"
+  | "historic"
+  | "shopfront-warm"
+  | "shopfront-retail"
+  | "shopfront-convenience"
+
 function makeTaipeiFacadeMat(
-  style: "tile" | "glass" | "redhouse" | "historic" | "shopfront",
+  style: FacadeStyle,
   windowMats: THREE.MeshStandardMaterial[],
 ): THREE.MeshStandardMaterial {
   const w = 1024
@@ -355,94 +368,141 @@ function makeTaipeiFacadeMat(
   e.fillStyle = "#000000"
   e.fillRect(0, 0, w, h)
 
-  if (style === "shopfront") {
-    // 臺北 1F 騎樓店面（2 個寬度單元，高 1 層樓 3.6m）
-    c.fillStyle = "#34373c"
+  if (style === "shopfront-warm" || style === "shopfront-retail" || style === "shopfront-convenience") {
+    // 臺北西門町 1F 騎樓店面（三種風格：暖色餐飲／潮流服飾櫥窗／明亮超商藥妝娃娃機）
+    const isWarm = style === "shopfront-warm"
+    const isConv = style === "shopfront-convenience"
+    c.fillStyle = isWarm ? "#3a322c" : isConv ? "#2c343d" : "#252830"
     c.fillRect(0, 0, w, h)
     r.fillStyle = "#c8c8c8"
     r.fillRect(0, 0, w, h)
 
     // 上方招牌橫樑與騎樓簷口
-    c.fillStyle = "#262a30"
-    c.fillRect(0, 0, w, 92)
+    c.fillStyle = isWarm ? "#2d221c" : isConv ? "#eef2f6" : "#1b1e25"
+    c.fillRect(0, 0, w, 96)
     c.fillStyle = "#484d54"
-    c.fillRect(0, 86, w, 12)
+    c.fillRect(0, 90, w, 10)
 
-    // 騎樓柱子（左／中／右）
+    // 騎樓柱子（貼磚或深灰石材）
     const cols = [0, 486, 984]
     for (const cx of cols) {
-      c.fillStyle = "#8a857c"
-      c.fillRect(cx, 92, 40, h - 92)
-      c.fillStyle = "#6c6860"
-      c.fillRect(cx + 32, 92, 8, h - 92)
+      c.fillStyle = isWarm ? "#998874" : isConv ? "#b8bec4" : "#6c7078"
+      c.fillRect(cx, 96, 40, h - 96)
+      c.fillStyle = "rgba(0,0,0,0.22)"
+      c.fillRect(cx + 32, 96, 8, h - 96)
     }
 
-    // 兩個店面開間（左側玻璃櫥窗店面、右側便利商店／拉門或局部鐵捲門）
     const bays = [
-      { x: 48, w: 430, shutter: false, warm: "#ffdfa8" },
-      { x: 534, w: 442, shutter: false, warm: "#e6f0ff" },
+      {
+        x: 48,
+        w: 430,
+        warm: isWarm ? "#ffd694" : isConv ? "#f2fbff" : "#fff0d8",
+        bandA: isWarm ? "#a63128" : isConv ? "#008050" : "#1f2430",
+        bandB: isWarm ? "#e6a84c" : isConv ? "#f06e1e" : "#d94664",
+      },
+      {
+        x: 534,
+        w: 442,
+        warm: isWarm ? "#ffe5b8" : isConv ? "#e8f6ff" : "#e6f2ff",
+        bandA: isWarm ? "#2e5244" : isConv ? "#0069b4" : "#2b303d",
+        bandB: isWarm ? "#d6b87a" : isConv ? "#00a650" : "#34b8a8",
+      },
     ]
+
     bays.forEach((bay, bi) => {
+      // 上方彩色店家招牌燈箱帶
+      c.fillStyle = bay.bandA
+      c.fillRect(bay.x + 4, 14, bay.w - 8, 66)
+      c.fillStyle = bay.bandB
+      c.fillRect(bay.x + 4, 62, bay.w - 8, 16)
+      e.fillStyle = bay.bandA
+      e.fillRect(bay.x + 8, 18, bay.w - 16, 44)
+      e.fillStyle = bay.bandB
+      e.fillRect(bay.x + 8, 62, bay.w - 16, 14)
+
       // 深色鋁框
-      c.fillStyle = "#1d2025"
-      c.fillRect(bay.x, 108, bay.w, h - 130)
-      if (bay.shutter) {
-        c.fillStyle = "#767b82"
-        c.fillRect(bay.x + 10, 118, bay.w - 20, h - 140)
-        for (let y = 126; y < h - 22; y += 16) {
-          c.fillStyle = "rgba(0,0,0,0.22)"
-          c.fillRect(bay.x + 10, y, bay.w - 20, 3)
-        }
-      } else {
-        // 玻璃櫥窗與室內貨架／燈管景深
-        const panes = 3
-        const pw = (bay.w - 32) / panes
-        for (let p = 0; p < panes; p++) {
-          const px = bay.x + 12 + p * (pw + 4)
-          const py = 122
-          const ph = h - 156
-          const grad = c.createLinearGradient(px, py, px, py + ph)
-          grad.addColorStop(0, bi === 0 ? "#4c4034" : "#38444e")
-          grad.addColorStop(0.55, bi === 0 ? "#2e2720" : "#252f38")
-          grad.addColorStop(1, "#1a1c20")
-          c.fillStyle = grad
-          c.fillRect(px, py, pw, ph)
+      c.fillStyle = "#191c22"
+      c.fillRect(bay.x, 108, bay.w, h - 126)
 
-          // 室內天花日光燈與商品層架剪影
-          c.fillStyle = bay.warm
-          c.fillRect(px + 14, py + 12, pw - 28, 10)
-          c.fillStyle = "rgba(255,240,210,0.28)"
-          for (let sy = py + 76; sy < py + ph - 36; sy += 46) {
-            c.fillRect(px + 10, sy, pw - 20, 14)
+      const panes = 3
+      const pw = (bay.w - 32) / panes
+      for (let p = 0; p < panes; p++) {
+        const px = bay.x + 12 + p * (pw + 4)
+        const py = 120
+        const ph = h - 150
+        const grad = c.createLinearGradient(px, py, px, py + ph)
+        if (isWarm) {
+          grad.addColorStop(0, "#5e432c")
+          grad.addColorStop(0.55, "#3a291c")
+          grad.addColorStop(1, "#1e1712")
+        } else if (isConv) {
+          grad.addColorStop(0, "#4c5f70")
+          grad.addColorStop(0.55, "#344452")
+          grad.addColorStop(1, "#1e2730")
+        } else {
+          grad.addColorStop(0, bi === 0 ? "#4a3e4c" : "#303d4d")
+          grad.addColorStop(0.55, bi === 0 ? "#2d2630" : "#202a36")
+          grad.addColorStop(1, "#161920")
+        }
+        c.fillStyle = grad
+        c.fillRect(px, py, pw, ph)
+
+        // 天花板軌道燈與日光燈條
+        c.fillStyle = bay.warm
+        c.fillRect(px + 12, py + 10, pw - 24, 11)
+
+        if (isWarm && p < 2) {
+          // 暖簾與木格柵餐飲櫥窗
+          c.fillStyle = bi === 0 ? "#9e2d25" : "#2c4a6b"
+          c.fillRect(px + 6, py + 28, pw - 12, 68)
+          c.fillStyle = "rgba(255,235,200,0.45)"
+          c.fillRect(px + 14, py + 54, pw - 28, 12)
+          c.fillStyle = "#8a623c"
+          for (let lx = px + 14; lx < px + pw - 14; lx += 22) {
+            c.fillRect(lx, py + 115, 7, ph - 128)
           }
-          // 玻璃斜向反光
-          c.fillStyle = "rgba(210,230,250,0.12)"
+        } else if (isConv) {
+          // 超商／娃娃機彩色商品貨架與燈帶
+          const shelfCols = ["#ff6b6b", "#ffd166", "#4ecdc4", "#74c0fc", "#f783ac"]
+          for (let sy = py + 52, si = 0; sy < py + ph - 32; sy += 42, si++) {
+            c.fillStyle = "rgba(255,255,255,0.28)"
+            c.fillRect(px + 8, sy + 20, pw - 16, 6)
+            for (let bx = px + 12; bx < px + pw - 22; bx += 22) {
+              c.fillStyle = shelfCols[(si + Math.floor(bx)) % shelfCols.length]
+              c.fillRect(bx, sy, 14, 18)
+            }
+          }
+        } else {
+          // 服飾／潮牌櫥窗：燈箱海報與人台展示剪影
+          c.fillStyle = bi === 0 ? "rgba(235,105,130,0.34)" : "rgba(90,195,220,0.32)"
+          c.fillRect(px + 14, py + 38, pw - 28, 74)
+          c.fillStyle = "rgba(255,245,230,0.28)"
+          c.fillRect(px + pw * 0.34, py + 145, pw * 0.32, 130)
           c.beginPath()
-          c.moveTo(px, py)
-          c.lineTo(px + pw * 0.45, py)
-          c.lineTo(px + pw * 0.15, py + ph)
-          c.lineTo(px, py + ph)
-          c.closePath()
+          c.arc(px + pw * 0.5, py + 126, 14, 0, Math.PI * 2)
           c.fill()
-
-          // 低粗糙度玻璃反光
-          r.fillStyle = "#222222"
-          r.fillRect(px, py, pw, ph)
-
-          // 夜間室內透光
-          const eg = e.createLinearGradient(px, py, px, py + ph)
-          eg.addColorStop(0, bay.warm)
-          eg.addColorStop(0.45, bi === 0 ? "#b88a56" : "#89a8c8")
-          eg.addColorStop(1, "#2a241e")
-          e.fillStyle = eg
-          e.fillRect(px + 4, py + 4, pw - 8, ph - 8)
         }
+
+        // 玻璃斜向反光
+        c.fillStyle = "rgba(220,238,255,0.14)"
+        c.beginPath()
+        c.moveTo(px, py)
+        c.lineTo(px + pw * 0.45, py)
+        c.lineTo(px + pw * 0.14, py + ph)
+        c.lineTo(px, py + ph)
+        c.closePath()
+        c.fill()
+
+        r.fillStyle = "#1e1e1e"
+        r.fillRect(px, py, pw, ph)
+
+        const eg = e.createLinearGradient(px, py, px, py + ph)
+        eg.addColorStop(0, bay.warm)
+        eg.addColorStop(0.55, isWarm ? "#c88e4e" : isConv ? "#b8ddf5" : bi === 0 ? "#c896a8" : "#89b8d8")
+        eg.addColorStop(1, "#2a2622")
+        e.fillStyle = eg
+        e.fillRect(px + 5, py + 5, pw - 10, ph - 10)
       }
-      // 店面燈帶
-      c.fillStyle = bi === 0 ? "#e6d8be" : "#d8e6f2"
-      c.fillRect(bay.x + 8, 22, bay.w - 16, 46)
-      e.fillStyle = bi === 0 ? "#ffd99a" : "#cce4ff"
-      e.fillRect(bay.x + 8, 22, bay.w - 16, 46)
     })
   } else if (style === "redhouse") {
     // 西門紅樓：辰野式深紅磚牆 + 乳白水平石帶 + 羅馬圓拱窗
@@ -594,26 +654,28 @@ function makeTaipeiFacadeMat(
       e.fillRect(wx, wy + wh * 0.48, ww, 8)
     }
   } else {
-    // 臺北經典丁掛磁磚商住大樓（米灰／淺褐二丁掛磁磚 + 鋁窗 + 鐵窗格柵 + 冷氣室外機）
-    c.fillStyle = "#b5aba0"
+    // 臺北三種經典磁磚大樓立面（米白二丁掛／萬華暖紅褐復古磁磚／現代灰藍商住磁磚）
+    const isTerra = style === "tile-terracotta"
+    const isSlate = style === "tile-slate"
+    c.fillStyle = isTerra ? "#b47c64" : isSlate ? "#8f9aa6" : "#cfc5b6"
     c.fillRect(0, 0, w, h)
     r.fillStyle = "#cfcfcf"
     r.fillRect(0, 0, w, h)
 
-    // 細密二丁掛磁磚縫線與微氣候雨痕
+    // 細密二丁掛磁磚縫線與立體質感
     for (let y = 0; y < h; y += 18) {
-      c.fillStyle = "rgba(65,58,52,0.14)"
+      c.fillStyle = isTerra ? "rgba(75,38,24,0.16)" : "rgba(55,58,64,0.14)"
       c.fillRect(0, y, w, 2)
     }
     for (let x = 0; x < w; x += 52) {
-      c.fillStyle = "rgba(65,58,52,0.1)"
+      c.fillStyle = "rgba(60,55,50,0.1)"
       c.fillRect(x, 0, 2, h)
     }
-    // 樓板滴水線與陰影
-    c.fillStyle = "#8a8278"
-    c.fillRect(0, 0, w, 34)
-    c.fillStyle = "rgba(35,30,26,0.22)"
-    c.fillRect(0, 34, w, 14)
+    // 樓板滴水線與陽台樑帶
+    c.fillStyle = isTerra ? "#8c5b47" : isSlate ? "#6a7480" : "#9c9386"
+    c.fillRect(0, 0, w, 36)
+    c.fillStyle = "rgba(30,28,24,0.22)"
+    c.fillRect(0, 36, w, 14)
 
     for (let i = 0; i < 4; i++) {
       const wx = 44 + i * 246
@@ -628,10 +690,16 @@ function makeTaipeiFacadeMat(
       c.fillStyle = st
       c.fillRect(wx, wy + wh, ww, 74)
 
+      // 遮雨小雨庇（紅褐或深綠）
+      if (isTerra || i % 2 === 1) {
+        c.fillStyle = isTerra ? "#2e5446" : isSlate ? "#3d4a58" : "#5e4c40"
+        c.fillRect(wx - 10, wy - 20, ww + 20, 16)
+      }
+
       // 深色鋁門窗外框
       c.fillStyle = "#2b2f35"
       c.fillRect(wx - 6, wy - 6, ww + 12, wh + 12)
-      c.fillStyle = "#1d252e"
+      c.fillStyle = isSlate ? "#1a2836" : "#1d252e"
       c.fillRect(wx, wy, ww, wh)
       r.fillStyle = "#222222"
       r.fillRect(wx, wy, ww, wh)
@@ -648,10 +716,18 @@ function makeTaipeiFacadeMat(
       e.fillStyle = "#000000"
       e.fillRect(wx + ww / 2 - 4, wy, 8, wh)
       if (i % 2 === 0) {
-        c.fillStyle = "rgba(95,100,108,0.65)"
+        c.fillStyle = isTerra ? "rgba(45,88,72,0.72)" : "rgba(95,100,108,0.65)"
         for (let gy = wy + 128; gy < wy + wh; gy += 22) {
           c.fillRect(wx, gy, ww, 4)
         }
+      }
+      // 陽台小盆栽剪影
+      if (i === 0 || i === 2) {
+        c.fillStyle = "#3b6e44"
+        c.beginPath()
+        c.arc(wx + 28, wy + wh - 16, 16, Math.PI, 0)
+        c.arc(wx + 56, wy + wh - 14, 14, Math.PI, 0)
+        c.fill()
       }
       // 窗旁冷氣室外機箱
       if (i === 1 || i === 3) {
@@ -670,15 +746,16 @@ function makeTaipeiFacadeMat(
   const map = canvasTex(col, true, true)
   const roughMap = canvasTex(rough, true, false)
   const emissiveMap = canvasTex(em, true, true)
+  const isShop = style.startsWith("shopfront")
 
   const mat = new THREE.MeshStandardMaterial({
     map,
     roughnessMap: roughMap,
-    roughness: style === "glass" ? 0.45 : 0.85,
-    metalness: style === "glass" ? 0.35 : 0.06,
+    roughness: style === "glass" ? 0.42 : 0.84,
+    metalness: style === "glass" ? 0.36 : 0.06,
     emissive: new THREE.Color("#ffffff"),
     emissiveMap,
-    emissiveIntensity: style === "shopfront" ? 0.95 : 0.65,
+    emissiveIntensity: isShop ? 1.05 : 0.68,
     envMapIntensity: style === "glass" ? 1.35 : 0.65,
     side: THREE.DoubleSide,
   })
@@ -764,6 +841,329 @@ function streetPlate(text: string): THREE.Group {
   board.position.y = 3.25
   board.castShadow = true
   g.add(pole, board)
+  return g
+}
+
+const _darkMetalMat = new THREE.MeshStandardMaterial({ color: "#2b3036", roughness: 0.45, metalness: 0.72 })
+const _bracketGeo = new THREE.BoxGeometry(0.14, 0.08, 0.75)
+const _vSignCache = new Map<string, THREE.MeshStandardMaterial>()
+
+function verticalTaipeiSign(
+  text: string,
+  bg: string,
+  fg: string,
+  height: number,
+  signMats: THREE.MeshStandardMaterial[],
+): THREE.Group {
+  const clean = text.replace(/\s+/g, "").slice(0, 6)
+  const key = `${clean}|${bg}|${fg}`
+  let faceMat = _vSignCache.get(key)
+  if (!faceMat) {
+    const c = document.createElement("canvas")
+    c.width = 160
+    c.height = 512
+    const ctx = c.getContext("2d")!
+    ctx.fillStyle = bg
+    ctx.fillRect(0, 0, 160, 512)
+    // 臺北招牌常見內框與霓虹裝飾線
+    ctx.strokeStyle = fg
+    ctx.globalAlpha = 0.7
+    ctx.lineWidth = 6
+    ctx.strokeRect(10, 10, 140, 492)
+    ctx.globalAlpha = 1
+    ctx.fillStyle = fg
+    const chars = [...clean]
+    const fontSize = chars.length <= 4 ? 76 : chars.length === 5 ? 66 : 56
+    ctx.font = `700 ${fontSize}px 'Noto Sans TC', sans-serif`
+    ctx.textAlign = "center"
+    ctx.textBaseline = "middle"
+    const step = 440 / Math.max(1, chars.length)
+    chars.forEach((ch, idx) => {
+      ctx.fillText(ch, 80, 38 + step * (idx + 0.5))
+    })
+    const tex = canvasTex(c)
+    faceMat = new THREE.MeshStandardMaterial({
+      map: tex,
+      emissive: new THREE.Color("#ffffff"),
+      emissiveMap: tex,
+      emissiveIntensity: 0.85,
+      roughness: 0.3,
+      metalness: 0.05,
+    })
+    signMats.push(faceMat)
+    _vSignCache.set(key, faceMat)
+  }
+
+  const g = new THREE.Group()
+  const panelW = 0.82
+  const panelD = 0.16
+  // 兩側正反面都有字（垂直突出街道，行人前後兩向都能一眼看到招牌海！）
+  const box = new THREE.Mesh(new THREE.BoxGeometry(panelD, height, panelW), [
+    _darkMetalMat,
+    _darkMetalMat,
+    _darkMetalMat,
+    _darkMetalMat,
+    faceMat,
+    faceMat,
+  ])
+  box.position.z = panelW * 0.5 + 0.35
+  const bTop = new THREE.Mesh(_bracketGeo, _darkMetalMat)
+  bTop.position.set(0, height * 0.34, 0.35)
+  const bBot = new THREE.Mesh(_bracketGeo, _darkMetalMat)
+  bBot.position.set(0, -height * 0.34, 0.35)
+  g.add(box, bTop, bBot)
+  return g
+}
+
+function makeRainbowCrosswalk(): THREE.Mesh {
+  // 西門町六號出口代表性地標：「TAIPEI」六色彩虹步道地景
+  const c = document.createElement("canvas")
+  c.width = 1024
+  c.height = 512
+  const ctx = c.getContext("2d")!
+  const stripes = ["#e53935", "#fb8c00", "#fdd835", "#43a047", "#1e88e5", "#8e24aa"]
+  const sh = c.height / stripes.length
+  stripes.forEach((col, i) => {
+    ctx.fillStyle = col
+    ctx.fillRect(0, i * sh, c.width, sh + 1)
+  })
+  // 微量柏油顆粒質感，讓彩虹油漆自然融入路面
+  ctx.fillStyle = "rgba(0,0,0,0.08)"
+  for (let i = 0; i < 1800; i++) {
+    ctx.fillRect((i * 197) % 1024, (i * 89) % 512, 3, 2)
+  }
+  ctx.fillStyle = "rgba(255,255,255,0.95)"
+  ctx.font = "900 185px 'Noto Sans TC', sans-serif"
+  ctx.textAlign = "center"
+  ctx.textBaseline = "middle"
+  ctx.shadowColor = "rgba(0,0,0,0.28)"
+  ctx.shadowBlur = 10
+  ctx.fillText("TAIPEI", 512, 266)
+  const tex = canvasTex(c)
+  const mat = new THREE.MeshStandardMaterial({
+    map: tex,
+    roughness: 0.72,
+    metalness: 0.04,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+  })
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(11.6, 5.8), mat)
+  mesh.rotation.x = -Math.PI / 2
+  mesh.receiveShadow = true
+  return mesh
+}
+
+function makeLedBillboard(
+  title: string,
+  sub: string,
+  gradA: string,
+  gradB: string,
+  accent: string,
+  signMats: THREE.MeshStandardMaterial[],
+): THREE.Group {
+  const c = document.createElement("canvas")
+  c.width = 768
+  c.height = 448
+  const ctx = c.getContext("2d")!
+  const g = ctx.createLinearGradient(0, 0, 768, 448)
+  g.addColorStop(0, gradA)
+  g.addColorStop(1, gradB)
+  ctx.fillStyle = g
+  ctx.fillRect(0, 0, 768, 448)
+  // 幾何光帶裝飾
+  ctx.fillStyle = accent
+  ctx.globalAlpha = 0.28
+  ctx.beginPath()
+  ctx.arc(640, 96, 175, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillRect(0, 356, 768, 92)
+  ctx.globalAlpha = 1
+  ctx.strokeStyle = "rgba(255,255,255,0.42)"
+  ctx.lineWidth = 8
+  ctx.strokeRect(14, 14, 740, 420)
+  ctx.fillStyle = "#ffffff"
+  ctx.font = "900 84px 'Noto Sans TC', sans-serif"
+  ctx.textAlign = "center"
+  ctx.textBaseline = "middle"
+  ctx.fillText(title, 384, 176)
+  ctx.fillStyle = accent
+  ctx.font = "700 44px 'Noto Sans TC', sans-serif"
+  ctx.fillText(sub, 384, 294)
+  ctx.fillStyle = "rgba(255,255,255,0.88)"
+  ctx.font = "600 28px 'Noto Sans TC', sans-serif"
+  ctx.fillText("XIMENDING · 西門町徒步商圈", 384, 398)
+
+  const tex = canvasTex(c)
+  const screenMat = new THREE.MeshStandardMaterial({
+    map: tex,
+    emissive: new THREE.Color("#ffffff"),
+    emissiveMap: tex,
+    emissiveIntensity: 1.15,
+    roughness: 0.22,
+    metalness: 0.1,
+  })
+  signMats.push(screenMat)
+
+  const root = new THREE.Group()
+  const body = new THREE.Mesh(new THREE.BoxGeometry(8.6, 5.0, 0.42), [
+    _darkMetalMat,
+    _darkMetalMat,
+    _darkMetalMat,
+    _darkMetalMat,
+    _darkMetalMat,
+    screenMat,
+  ])
+  root.add(body)
+  return root
+}
+
+const _awningCache = new Map<string, THREE.MeshStandardMaterial>()
+function makeShopAwning(width: number, colA: string, colB: string): THREE.Group {
+  const key = `${colA}|${colB}`
+  let mat = _awningCache.get(key)
+  if (!mat) {
+    const c = document.createElement("canvas")
+    c.width = 256
+    c.height = 128
+    const ctx = c.getContext("2d")!
+    for (let x = 0; x < 256; x += 32) {
+      ctx.fillStyle = (x / 32) % 2 === 0 ? colA : colB
+      ctx.fillRect(x, 0, 32, 128)
+    }
+    const tex = canvasTex(c, true)
+    mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, metalness: 0.02, side: THREE.DoubleSide })
+    _awningCache.set(key, mat)
+  }
+  const g = new THREE.Group()
+  const slope = new THREE.Mesh(new THREE.BoxGeometry(width, 0.08, 1.45), mat)
+  slope.position.set(0, 0, 0.7)
+  slope.rotation.x = 0.28
+  const valance = new THREE.Mesh(new THREE.BoxGeometry(width, 0.26, 0.06), mat)
+  valance.position.set(0, -0.32, 1.38)
+  g.add(slope, valance)
+  return g
+}
+
+function makeLampBanner(col: string, title: string, signMats: THREE.MeshStandardMaterial[]): THREE.Group {
+  const key = `banner:${col}:${title}`
+  let mat = _vSignCache.get(key)
+  if (!mat) {
+    const c = document.createElement("canvas")
+    c.width = 128
+    c.height = 384
+    const ctx = c.getContext("2d")!
+    ctx.fillStyle = col
+    ctx.fillRect(0, 0, 128, 384)
+    ctx.fillStyle = "rgba(255,255,255,0.22)"
+    ctx.fillRect(0, 290, 128, 94)
+    ctx.fillStyle = "#ffffff"
+    ctx.font = "700 44px 'Noto Sans TC', sans-serif"
+    ctx.textAlign = "center"
+    ctx.textBaseline = "middle"
+    const chars = [...title]
+    chars.forEach((ch, idx) => ctx.fillText(ch, 64, 58 + idx * 54))
+    const tex = canvasTex(c)
+    mat = new THREE.MeshStandardMaterial({
+      map: tex,
+      emissive: new THREE.Color("#ffffff"),
+      emissiveMap: tex,
+      emissiveIntensity: 0.45,
+      roughness: 0.6,
+      side: THREE.DoubleSide,
+    })
+    signMats.push(mat)
+    _vSignCache.set(key, mat)
+  }
+  const g = new THREE.Group()
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.05, 0.05), _darkMetalMat)
+  arm.position.y = 4.65
+  const left = new THREE.Mesh(new THREE.PlaneGeometry(0.54, 1.48), mat)
+  left.position.set(-0.46, 3.9, 0)
+  const right = new THREE.Mesh(new THREE.PlaneGeometry(0.54, 1.48), mat)
+  right.position.set(0.46, 3.9, 0)
+  g.add(arm, left, right)
+  return g
+}
+
+function makeMarketStall(canopyCol: string, accentCol: string): THREE.Group {
+  // 西門紅樓文創市集與徒步區街頭遮陽傘攤位
+  const g = new THREE.Group()
+  const woodMat = new THREE.MeshStandardMaterial({ color: "#7a583b", roughness: 0.78 })
+  const clothMat = new THREE.MeshStandardMaterial({ color: canopyCol, roughness: 0.82, side: THREE.DoubleSide })
+  const itemMat = new THREE.MeshStandardMaterial({ color: accentCol, roughness: 0.55 })
+  const table = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.82, 0.88), woodMat)
+  table.position.y = 0.41
+  table.castShadow = true
+  table.receiveShadow = true
+  const skirt = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.68, 0.92), clothMat)
+  skirt.position.y = 0.34
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 2.55, 8), _darkMetalMat)
+  pole.position.y = 1.28
+  const umbrella = new THREE.Mesh(new THREE.ConeGeometry(1.45, 0.52, 6), clothMat)
+  umbrella.position.y = 2.52
+  umbrella.castShadow = true
+  // 桌面上文創小物／手搖杯陳列
+  for (let i = -2; i <= 2; i++) {
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.16 + (Math.abs(i) % 2) * 0.08, 0.22), itemMat)
+    box.position.set(i * 0.32, 0.9, (i % 2) * 0.12)
+    g.add(box)
+  }
+  g.add(table, skirt, pole, umbrella)
+  return g
+}
+
+function makeVendingMachine(col: string, signMats: THREE.MeshStandardMaterial[]): THREE.Group {
+  const g = new THREE.Group()
+  const bodyMat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.38, metalness: 0.25 })
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.05, 1.92, 0.72), bodyMat)
+  body.position.y = 0.96
+  body.castShadow = true
+  const c = document.createElement("canvas")
+  c.width = 160
+  c.height = 224
+  const ctx = c.getContext("2d")!
+  ctx.fillStyle = "#e8f4fc"
+  ctx.fillRect(0, 0, 160, 224)
+  const drinks = ["#e53935", "#1e88e5", "#43a047", "#fdd835", "#fb8c00", "#8e24aa"]
+  for (let row = 0; row < 4; row++) {
+    ctx.fillStyle = "#374151"
+    ctx.fillRect(8, 42 + row * 46, 144, 5)
+    for (let k = 0; k < 6; k++) {
+      ctx.fillStyle = drinks[(row * 3 + k) % drinks.length]
+      ctx.fillRect(14 + k * 22, 16 + row * 46, 15, 24)
+    }
+  }
+  const tex = canvasTex(c)
+  const glassMat = new THREE.MeshStandardMaterial({
+    map: tex,
+    emissive: new THREE.Color("#ffffff"),
+    emissiveMap: tex,
+    emissiveIntensity: 0.95,
+    roughness: 0.2,
+  })
+  signMats.push(glassMat)
+  const win = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 1.05), glassMat)
+  win.position.set(0, 1.24, 0.365)
+  const slot = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.28, 0.05), _darkMetalMat)
+  slot.position.set(0, 0.36, 0.35)
+  g.add(body, win, slot)
+  return g
+}
+
+function makeTransformerBox(): THREE.Group {
+  // 臺北街頭經典台電綠白彩繪變電箱
+  const g = new THREE.Group()
+  const baseMat = new THREE.MeshStandardMaterial({ color: "#787d82", roughness: 0.85 })
+  const boxMat = new THREE.MeshStandardMaterial({ color: "#2d6a4f", roughness: 0.48, metalness: 0.35 })
+  const bandMat = new THREE.MeshStandardMaterial({ color: "#e9c46a", roughness: 0.5 })
+  const base = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.22, 0.85), baseMat)
+  base.position.y = 0.11
+  const box = new THREE.Mesh(new THREE.BoxGeometry(1.02, 1.28, 0.72), boxMat)
+  box.position.y = 0.86
+  box.castShadow = true
+  const band = new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.22, 0.74), bandMat)
+  band.position.y = 1.28
+  g.add(base, box, band)
   return g
 }
 
@@ -1039,16 +1439,24 @@ export function buildDistrict(map: GameMap, assets: AssetBank): District {
   }
 
   // ---- 全圖 215 棟完整擬真臺北建築（絕無素面空白方塊）----
-  const shopfrontWalls = bucket()
-  const tileWalls = bucket()
+  const shopfrontWalls = { warm: bucket(), retail: bucket(), convenience: bucket() }
+  const tileWalls = { cream: bucket(), terracotta: bucket(), slate: bucket() }
   const glassWalls = bucket()
   const redHouseWalls = bucket()
   const historicWalls = bucket()
   const parapets = bucket()
   const roofs: THREE.Mesh[] = []
 
-  const shopfrontMat = makeTaipeiFacadeMat("shopfront", windowMats)
-  const tileFacadeMat = makeTaipeiFacadeMat("tile", windowMats)
+  const shopfrontMats = {
+    warm: makeTaipeiFacadeMat("shopfront-warm", windowMats),
+    retail: makeTaipeiFacadeMat("shopfront-retail", windowMats),
+    convenience: makeTaipeiFacadeMat("shopfront-convenience", windowMats),
+  }
+  const tileMats = {
+    cream: makeTaipeiFacadeMat("tile-cream", windowMats),
+    terracotta: makeTaipeiFacadeMat("tile-terracotta", windowMats),
+    slate: makeTaipeiFacadeMat("tile-slate", windowMats),
+  }
   const glassFacadeMat = makeTaipeiFacadeMat("glass", windowMats)
   const redHouseMat = makeTaipeiFacadeMat("redhouse", windowMats)
   const historicMat = makeTaipeiFacadeMat("historic", windowMats)
@@ -1072,6 +1480,7 @@ export function buildDistrict(map: GameMap, assets: AssetBank): District {
   let waterTowers = 0
   let rooftopAcs = 0
   let shopBays = 0
+  let vSignN = 0
 
   for (const b of map.buildings) {
     if (b.name.includes("地下街") || b.pts.length < 3) continue
@@ -1140,9 +1549,12 @@ export function buildDistrict(map: GameMap, assets: AssetBank): District {
       const roof = roofMesh(b.pts, height + 0.04, roofMat)
       if (roof) roofs.push(roof)
     } else {
+      const facadeRoll = hash(`${b.id}:look`)
+      const shopKey = facadeRoll < 0.34 ? "warm" : facadeRoll < 0.67 ? "retail" : "convenience"
+      const tileKey = facadeRoll < 0.34 ? "cream" : facadeRoll < 0.67 ? "terracotta" : "slate"
       const groundH = low ? height : Math.min(3.6, height * 0.45)
       if (!low) {
-        addPolyWalls(shopfrontWalls, b.pts, 0, groundH, 7.6, groundH)
+        addPolyWalls(shopfrontWalls[shopKey], b.pts, 0, groundH, 7.6, groundH)
       }
       const isCommercial =
         b.kind === "commercial" ||
@@ -1154,7 +1566,7 @@ export function buildDistrict(map: GameMap, assets: AssetBank): District {
         b.name.includes("萬年") ||
         b.name.includes("阿曼") ||
         b.name.includes("大樓")
-      const upperBucket = isCommercial ? glassWalls : tileWalls
+      const upperBucket = isCommercial ? glassWalls : tileWalls[tileKey]
       addPolyWalls(upperBucket, b.pts, low ? 0 : groundH, height, isCommercial ? 7.2 : 6.4, 3.2)
       addPolyWalls(parapets, b.pts, height, height + 0.55, 6, 1)
       const roof = roofMesh(b.pts, height + 0.04, roofMat)
@@ -1195,11 +1607,56 @@ export function buildDistrict(map: GameMap, assets: AssetBank): District {
         shopBays++
       }
     }
+
+    // 垂直突出招牌海與彩色遮雨棚：西門町街道最明顯的層次
+    if (obb && !low && !isHistoric && vSignN < 120 && obb.edge.len >= 6.5 && dSpawn < 210) {
+      const nearby = map.places.find((p) => p.cat !== "home" && Math.hypot(p.x - obb.ox, p.z - obb.oz) < 22)
+      const raw = (nearby?.name || b.name || "西門町").replace(/西門捷運站/g, "捷運").replace(/台北|臺北/g, "")
+      const label = [...raw].slice(0, 6).join("") || "西門町"
+      const palettes: [string, string][] = [
+        ["#b4232c", "#fff6e8"],
+        ["#123a73", "#f4f7ff"],
+        ["#14171d", "#ffd34a"],
+        ["#0e6b4f", "#f4fff8"],
+        ["#6b2148", "#fff0f6"],
+        ["#f4efe6", "#1b1b1b"],
+        ["#7c2d12", "#fff7ed"],
+        ["#1e293b", "#67e8f9"],
+      ]
+      const pal = palettes[vSignN % palettes.length]
+      const hSign = 2.2 + (vSignN % 4) * 0.42
+      const sign = verticalTaipeiSign(label, pal[0], pal[1], hSign, signMats)
+      const along = ((vSignN % 5) - 2) * Math.min(1.6, obb.edge.len * 0.12)
+      const mx = (obb.edge.ax + obb.edge.bx) / 2 + obb.tx * along + obb.nx * 0.12
+      const mz = (obb.edge.az + obb.edge.bz) / 2 + obb.tz * along + obb.nz * 0.12
+      sign.position.set(mx, 3.55 + (vSignN % 5) * 0.48, mz)
+      sign.rotation.y = Math.atan2(obb.nx, obb.nz)
+      addCull(sign, mx, mz, 125)
+      if (vSignN % 2 === 0) {
+        const cloth: [string, string][] = [
+          ["#c0392b", "#f6f1e7"],
+          ["#111111", "#f1c40f"],
+          ["#0e6b4f", "#ffffff"],
+          ["#1d4e89", "#f8fafc"],
+          ["#7c2d12", "#fed7aa"],
+        ]
+        const pair = cloth[vSignN % cloth.length]
+        const aw = makeShopAwning(Math.min(5.4, Math.max(2.4, obb.edge.len * 0.42)), pair[0], pair[1])
+        aw.position.set(mx + obb.nx * 0.15, 3.05, mz + obb.nz * 0.15)
+        aw.rotation.y = Math.atan2(obb.nx, obb.nz)
+        addCull(aw, mx, mz, 100)
+      }
+      vSignN++
+    }
   }
 
   for (const [b, m] of [
-    [shopfrontWalls, shopfrontMat],
-    [tileWalls, tileFacadeMat],
+    [shopfrontWalls.warm, shopfrontMats.warm],
+    [shopfrontWalls.retail, shopfrontMats.retail],
+    [shopfrontWalls.convenience, shopfrontMats.convenience],
+    [tileWalls.cream, tileMats.cream],
+    [tileWalls.terracotta, tileMats.terracotta],
+    [tileWalls.slate, tileMats.slate],
     [glassWalls, glassFacadeMat],
     [redHouseWalls, redHouseMat],
     [historicWalls, historicMat],
@@ -1388,10 +1845,10 @@ export function buildDistrict(map: GameMap, assets: AssetBank): District {
       const edgeOff = road.width * 0.5 + 0.95
 
       // 行道樹（全圖每 ~26m 分布，含樹幹剛體碰撞）
-      if (treeN < 90 && (ped || major || road.kind === "tertiary")) {
+      if (treeN < 170 && (ped || major || road.kind === "tertiary")) {
         const tx = a[0] + dx * 0.5 + nx * edgeOff
         const tz = a[1] + dz * 0.5 + nz * edgeOff
-        if (farEnough(placedTree, tx, tz, 24)) {
+        if (farEnough(placedTree, tx, tz, 16)) {
           const treeSlug = treeN % 3 === 0 ? "ginkgo-tree" : "plane-tree"
           const tree = cloneStatic(assets.models[treeSlug])
           const targetH = treeSlug === "ginkgo-tree" ? 7.8 : 7.2
@@ -1407,10 +1864,10 @@ export function buildDistrict(map: GameMap, assets: AssetBank): District {
       }
 
       // 路燈（全圖每 ~24m 分布，含燈柱碰撞）
-      if (lampN < 110 && (major || ped || road.kind === "tertiary")) {
+      if (lampN < 180 && (major || ped || road.kind === "tertiary" || road.kind === "residential")) {
         const lx = a[0] + dx * 0.25 - nx * edgeOff
         const lz = a[1] + dz * 0.25 - nz * edgeOff
-        if (farEnough(placedLamp, lx, lz, 24)) {
+        if (farEnough(placedLamp, lx, lz, 16)) {
           const lamp = cloneStatic(assets.models["city-street-lamp"])
           lamp.scale.setScalar(0.74)
           lamp.position.set(lx, 0, lz)
@@ -1418,13 +1875,27 @@ export function buildDistrict(map: GameMap, assets: AssetBank): District {
           addCull(lamp, lx, lz, 95)
           placedLamp.push([lx, lz])
           staticCircles.push({ x: lx, z: lz, r: 0.22, kind: "pole" })
-          if (lamps.length < 3 && Math.hypot(lx - spawn.x, lz - spawn.z) < 42) {
+          if (lamps.length < 8 && Math.hypot(lx - spawn.x, lz - spawn.z) < 70) {
             const light = new THREE.PointLight("#ffd6a3", 0, 28, 1.55)
             light.position.set(lx + nx * 1.4, 6.2, lz + nz * 1.4)
             lamps.push(light)
             objects.push(light)
           }
           lampN++
+          if (ped && lampN % 3 === 0 && lampN < 48) {
+            const themes: [string, string][] = [
+              ["#9b1c31", "西門"],
+              ["#123a73", "潮流"],
+              ["#0e6b4f", "美食"],
+              ["#7c2d12", "紅樓"],
+              ["#4c1d95", "電影"],
+            ]
+            const theme = themes[lampN % themes.length]
+            const banner = makeLampBanner(theme[0], theme[1], signMats)
+            banner.position.set(lx, 0, lz)
+            banner.rotation.y = yaw
+            addCull(banner, lx, lz, 90)
+          }
         }
       }
 
@@ -1458,7 +1929,7 @@ export function buildDistrict(map: GameMap, assets: AssetBank): District {
       }
 
       // 徒步區與人行道街道設施：花台（固體）、黑鋼車阻／黑板立牌／垃圾桶（可被車撞飛撞倒！）
-      if ((ped || major) && propN < 68 && len > 15) {
+      if ((ped || major) && propN < 140 && len > 14) {
         const px = a[0] + dx * 0.72 + nx * (road.width * 0.44)
         const pz = a[1] + dz * 0.72 + nz * (road.width * 0.44)
         const kind = propN % 4
@@ -1503,7 +1974,7 @@ export function buildDistrict(map: GameMap, assets: AssetBank): District {
       }
 
       // 徒步區建築側掛式垂直看板
-      if (ped && bladeN < 32 && len > 14) {
+      if (ped && bladeN < 96 && len > 12) {
         const bx = a[0] + dx * 0.4 - nx * (road.width * 0.54)
         const bz = a[1] + dz * 0.4 - nz * (road.width * 0.54)
         const blade = cloneStatic(assets.models[bladeN % 2 === 0 ? "blade-sign-large" : "blade-sign-small"])
@@ -1515,12 +1986,91 @@ export function buildDistrict(map: GameMap, assets: AssetBank): District {
     }
   }
 
+  // ---- 西門町地標：六號出口彩虹 TAIPEI 步道、紅樓市集、路口 LED 與街頭設施 ----
+  const exit6 = map.places.find((p) => p.name.includes("6號"))
+  if (exit6) {
+    const rainbow = makeRainbowCrosswalk()
+    const road = nearestRoad(map, exit6.x, exit6.z)
+    rainbow.rotation.order = "YXZ"
+    rainbow.rotation.y = road?.yaw ?? 0.4
+    rainbow.rotation.x = -Math.PI / 2
+    rainbow.position.set(exit6.x, 0.07, exit6.z)
+    objects.push(rainbow)
+  }
+  const redHouse = map.places.find((p) => p.name.includes("西門紅樓")) ?? map.places.find((p) => p.name.includes("紅樓"))
+  const stallAnchor = redHouse ?? { x: spawn.x, z: spawn.z }
+  const stallColors: [string, string][] = [
+    ["#c0392b", "#f6e7c1"],
+    ["#1d4e89", "#f8fafc"],
+    ["#0e6b4f", "#fde68a"],
+    ["#7c2d12", "#fed7aa"],
+    ["#4c1d95", "#f5d0fe"],
+    ["#111827", "#f8fafc"],
+  ]
+  for (let i = 0; i < 8; i++) {
+    const ang = (i / 8) * Math.PI * 2
+    const radius = 7.5 + (i % 2) * 2.2
+    const x = stallAnchor.x + Math.cos(ang) * radius
+    const z = stallAnchor.z + Math.sin(ang) * radius
+    const pair = stallColors[i % stallColors.length]
+    const stall = makeMarketStall(pair[0], pair[1])
+    stall.position.set(x, 0, z)
+    stall.rotation.y = ang + Math.PI
+    addCull(stall, x, z, 110)
+    staticCircles.push({ x, z, r: 0.95, kind: "planter" })
+  }
+
+  const billboards: { x: number; z: number; title: string; sub: string; a: string; b: string; accent: string }[] = [
+    { x: spawn.x + 18, z: spawn.z - 8, title: "西門町", sub: "今夜不打烊", a: "#111827", b: "#7f1d1d", accent: "#fde68a" },
+    { x: spawn.x - 14, z: spawn.z + 22, title: "漢中街", sub: "潮流・美食・電影", a: "#1e1b4b", b: "#0f172a", accent: "#67e8f9" },
+    { x: (exit6?.x ?? spawn.x + 40) + 8, z: (exit6?.z ?? spawn.z) - 6, title: "捷運西門", sub: "六號出口・彩虹步道", a: "#7c2d12", b: "#111827", accent: "#fb923c" },
+  ]
+  for (const board of billboards) {
+    const led = makeLedBillboard(board.title, board.sub, board.a, board.b, board.accent, signMats)
+    const road = nearestRoad(map, board.x, board.z)
+    led.position.set(board.x, 8.4, board.z)
+    if (road) led.lookAt(road.px, 8.4, road.pz)
+    addCull(led, board.x, board.z, 160)
+  }
+
+  let machineN = 0
+  for (const road of map.roads) {
+    const ped = road.kind === "pedestrian" || road.kind === "living_street"
+    if (!ped && road.kind !== "tertiary" && road.kind !== "residential") continue
+    for (let i = 0; i < road.pts.length - 1 && machineN < 18; i += 2) {
+      const a = road.pts[i]
+      const b = road.pts[Math.min(road.pts.length - 1, i + 1)]
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1])
+      if (len < 14) continue
+      const dx = (b[0] - a[0]) / len
+      const dz = (b[1] - a[1]) / len
+      const nx = -dz
+      const nz = dx
+      const x = a[0] + dx * len * 0.45 + nx * (road.width * 0.5 + 1.15)
+      const z = a[1] + dz * len * 0.45 + nz * (road.width * 0.5 + 1.15)
+      if (machineN % 3 === 2) {
+        const box = makeTransformerBox()
+        box.position.set(x, 0, z)
+        box.rotation.y = Math.atan2(dx, dz)
+        addCull(box, x, z, 90)
+        staticCircles.push({ x, z, r: 0.62, kind: "planter" })
+      } else {
+        const vend = makeVendingMachine(machineN % 2 === 0 ? "#c81e1e" : "#0f6e56", signMats)
+        vend.position.set(x, 0, z)
+        vend.rotation.y = Math.atan2(-nx, -nz)
+        addCull(vend, x, z, 90)
+        staticCircles.push({ x, z, r: 0.55, kind: "planter" })
+      }
+      machineN++
+    }
+  }
+
   // ---- 路邊停放機車群（含實體碰撞，全圖均勻分布）----
   const parkedColors = [0xd9483b, 0xebedf0, 0x2c343e, 0x3b6ea5, 0x4b6352, 0xc7a048]
   let parkedN = 0
   for (const road of map.roads) {
-    if (road.kind === "primary" || parkedN >= 34) continue
-    for (let i = 0; i < road.pts.length - 1 && parkedN < 34; i++) {
+    if (road.kind === "primary" || parkedN >= 78) continue
+    for (let i = 0; i < road.pts.length - 1 && parkedN < 78; i++) {
       const a = road.pts[i]
       const b = road.pts[i + 1]
       const len = Math.hypot(b[0] - a[0], b[1] - a[1])
@@ -1530,8 +2080,8 @@ export function buildDistrict(map: GameMap, assets: AssetBank): District {
       const nx = -dz
       const nz = dx
       const yaw = Math.atan2(dx, dz)
-      const count = Math.min(2, Math.floor(len / 12))
-      for (let r = 0; r < count && parkedN < 34; r++) {
+      const count = Math.min(3, Math.floor(len / 10))
+      for (let r = 0; r < count && parkedN < 78; r++) {
         const t = (r + 0.7) / (count + 0.8)
         const x = a[0] + dx * len * t + nx * (road.width * 0.42)
         const z = a[1] + dz * len * t + nz * (road.width * 0.42)
@@ -1609,6 +2159,54 @@ export function makeCar(assets: AssetBank, color: number, variant = 0): VehicleR
   return buildVehicleRig(cloneStatic(assets.models[slug], tint), "car")
 }
 
+const OUTFIT_TOPS = ["#1f2937", "#b91c1c", "#1d4ed8", "#047857", "#7c3aed", "#c2410c", "#0f766e", "#be185d", "#334155", "#a16207", "#111827", "#0369a1", "#9f1239", "#3f6212", "#6d28d9", "#ea580c", "#f8fafc", "#f59e0b"]
+const OUTFIT_ACCENTS = ["#f8fafc", "#fde68a", "#93c5fd", "#bbf7d0", "#fbcfe8", "#fed7aa", "#e2e8f0", "#fca5a5", "#111827"]
+const OUTFIT_BOTTOMS = ["#111827", "#1e293b", "#334155", "#3f3f46", "#1c1917", "#172554", "#14532d", "#4a044e", "#7f1d1d"]
+const OUTFIT_SHOES = ["#111111", "#f8fafc", "#7f1d1d", "#1d4ed8", "#44403c", "#eab308", "#0f172a"]
+const OUTFIT_HAIR = ["#1c1410", "#3b2416", "#6b3a22", "#111111", "#8a5a32", "#d6d3d1", "#4a3728", "#2a1d16", "#a16207"]
+const OUTFIT_SKIN = ["#f6decc", "#f3d2b5", "#e6b894", "#d9a07a", "#c4845c", "#a86b45", "#8d5524"]
+
+function pick<T>(list: T[], seed: string): T {
+  return list[Math.floor(hash(seed) * list.length)]
+}
+
+function outfitFor(seed: string, role: string, sex: "m" | "f", age: number): OutfitPalette {
+  if (role === "警察") {
+    return { top: "#16325c", accent: "#e8eef8", bottom: "#0f1c33", shoe: "#111111", hair: pick(OUTFIT_HAIR, seed + ":hair"), skin: pick(OUTFIT_SKIN, seed + ":skin"), pattern: 4 }
+  }
+  if (role === "外送員") {
+    return { top: hash(seed) > 0.5 ? "#f97316" : "#16a34a", accent: "#111827", bottom: "#1f2937", shoe: "#111111", hair: pick(OUTFIT_HAIR, seed + ":hair"), skin: pick(OUTFIT_SKIN, seed + ":skin"), pattern: 2 }
+  }
+  if (role === "工班") {
+    return { top: "#f59e0b", accent: "#111827", bottom: "#3f3f46", shoe: "#1c1917", hair: pick(OUTFIT_HAIR, seed + ":hair"), skin: pick(OUTFIT_SKIN, seed + ":skin"), pattern: 4 }
+  }
+  if (role === "高中生") {
+    return { top: "#f8fafc", accent: "#1e3a8a", bottom: sex === "f" ? "#1e3a8a" : "#1f2937", shoe: "#111827", hair: pick(OUTFIT_HAIR, seed + ":hair"), skin: pick(OUTFIT_SKIN, seed + ":skin"), pattern: 4 }
+  }
+  if (role === "你") {
+    return { top: "#111827", accent: "#e11d48", bottom: "#1c1917", shoe: "#111111", hair: "#1c1410", skin: "#e6b894", pattern: 2 }
+  }
+  if (age >= 60) {
+    return { top: pick(["#d6d3d1", "#e7e5e4", "#cbd5e1", "#f5f5f4"], seed + ":top"), accent: "#1f2937", bottom: pick(["#44403c", "#334155", "#1c1917"], seed + ":bot"), shoe: "#292524", hair: pick(["#d6d3d1", "#a8a29e", "#78716c"], seed + ":hair"), skin: pick(OUTFIT_SKIN, seed + ":skin"), pattern: 0 }
+  }
+  return {
+    top: pick(OUTFIT_TOPS, seed + ":top"),
+    accent: pick(OUTFIT_ACCENTS, seed + ":acc"),
+    bottom: pick(OUTFIT_BOTTOMS, seed + ":bot"),
+    shoe: pick(OUTFIT_SHOES, seed + ":shoe"),
+    hair: pick(OUTFIT_HAIR, seed + ":hair"),
+    skin: pick(OUTFIT_SKIN, seed + ":skin"),
+    pattern: Math.floor(hash(seed + ":pat") * 5),
+  }
+}
+
+function wear(parent: THREE.Object3D | undefined, mesh: THREE.Object3D, x: number, y: number, z: number) {
+  if (!parent) return
+  mesh.position.set(x, y, z)
+  mesh.castShadow = true
+  parent.add(mesh)
+}
+
 export function makePerson(
   assets: AssetBank,
   color: string,
@@ -1616,15 +2214,21 @@ export function makePerson(
   role = "",
   sex: "m" | "f" = "m",
   age = 26,
+  seed = "",
 ): PersonRig {
+  const id = seed || `${color}:${role}:${sex}:${age}`
+  const roll = hash(id)
   const group = new THREE.Group()
   let slug = "casual-walker"
   if (role === "工班") slug = "road-worker"
-  else if (sex === "f") slug = hash(color + role) > 0.35 ? "hiker" : "cyclist"
-  else if (age >= 45) slug = "dog-walker"
+  else if (role === "外送員") slug = roll > 0.45 ? "cyclist" : "casual-walker"
+  else if (age >= 55) slug = roll > 0.28 ? "dog-walker" : "casual-walker"
+  else if (sex === "f") slug = roll > 0.66 ? "hiker" : roll > 0.33 ? "cyclist" : "casual-walker"
+  else slug = roll > 0.62 ? "dog-walker" : roll > 0.3 ? "cyclist" : "casual-walker"
 
   const asset = assets.models[slug]
-  const body = cloneSkinned(asset, color)
+  const palette = outfitFor(id, role, sex, age)
+  const body = cloneSkinned(asset, palette)
   body.name = "rig"
   group.add(body)
 
@@ -1635,7 +2239,7 @@ export function makePerson(
   const walkAction = walkClip ? mixer.clipAction(walkClip) : null
   if (idleAction) {
     idleAction.play()
-    idleAction.time = hash(color + role + String(age)) * 4
+    idleAction.time = hash(id + ":t") * 4
   }
   if (walkAction && walkAction !== idleAction) {
     walkAction.play()
@@ -1654,18 +2258,62 @@ export function makePerson(
     foreL: body.getObjectByName("forearm_L") ?? undefined,
     foreR: body.getObjectByName("forearm_R") ?? undefined,
   }
+  const head = body.getObjectByName("head") ?? undefined
+  const hand = body.getObjectByName(roll > 0.5 ? "hand_R" : "hand_L") ?? undefined
   const restY = bones.hips ? bones.hips.position.y : 0.95
+
+  const cloth = new THREE.MeshStandardMaterial({ color: palette.accent, roughness: 0.72 })
+  const dark = new THREE.MeshStandardMaterial({ color: palette.bottom, roughness: 0.6 })
+  const hard = new THREE.MeshStandardMaterial({ color: role === "外送員" ? palette.top : palette.hair, roughness: 0.35, metalness: 0.25 })
+
+  if (role === "外送員") {
+    wear(head, new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), hard), 0, 0.1, 0.02)
+    wear(head, new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.045, 0.08), dark), 0, 0.05, 0.12)
+    wear(bones.spine, new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.16), cloth), 0, 0.16, -0.16)
+  } else if (role === "攝影師" || role === "直播主") {
+    wear(hand, new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.07, 0.12), dark), 0, 0.05, 0.08)
+  } else if (role === "高中生" || role === "大學生" || role === "工讀生") {
+    wear(hand, new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.16, 0.06), cloth), 0.02, -0.02, 0.05)
+    if (roll > 0.4) wear(bones.spine, new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.32, 0.12), dark), 0, 0.12, -0.15)
+  } else if (role === "背包客" || role === "遊客" || role === "觀光客" || role === "交換學生" || roll > 0.62) {
+    wear(bones.spine, new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.38, 0.16), cloth), 0, 0.14, -0.16)
+  }
+  if (role !== "外送員" && role !== "警察" && (age < 40 ? roll > 0.55 : roll > 0.78)) {
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.06, 10), hard)
+    wear(head, cap, 0, 0.14, 0.02)
+    wear(head, new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.015, 0.08), hard), 0, 0.11, 0.1)
+  }
+  if (role === "退休" || age >= 62) {
+    wear(hand, new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.72, 6), dark), 0.04, -0.28, 0.04)
+  }
+
+  const heightScale = age >= 60 ? 0.94 + hash(id + ":h") * 0.06 : 0.93 + hash(id + ":h") * 0.14
+  const widthScale = 0.9 + hash(id + ":w") * 0.18
 
   let ride: VehicleRig | null = null
   if (withScooter) {
-    const sco = makeScooter(assets, 0x2c343e, role === "外送員", true)
+    const scoColor = Math.floor(hash(id + ":sco") * 0xffffff)
+    const sco = makeScooter(assets, scoColor, role === "外送員", true)
     sco.root.name = "ride"
     sco.root.visible = false
     group.add(sco.root)
     ride = sco
   }
 
-  return { group, mixer, idleAction, walkAction, active: "idle", walkWeight: 0, visualYaw: Number.NaN, bones, restY, ride }
+  return {
+    group,
+    mixer,
+    idleAction,
+    walkAction,
+    active: "idle",
+    walkWeight: 0,
+    visualYaw: Number.NaN,
+    heightScale,
+    widthScale,
+    bones,
+    restY,
+    ride,
+  }
 }
 
 const _qRoot = new THREE.Quaternion()

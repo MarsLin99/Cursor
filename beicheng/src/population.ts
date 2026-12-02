@@ -218,7 +218,49 @@ export function buildPopulation(places: Place[], homes: Place[]): Agent[] {
     { name: "韓志明", age: 38, role: "唱片行", shift: [13, 22], job: "shop" },
   ]
 
-  const colors = ["#7bdff2", "#b2f7ef", "#f1c0e8", "#cfbaf0", "#a3c4f3", "#90dbf4", "#98f5e1", "#fde4cf", "#ffcfd2", "#fbf8cc", "#b9fbc0", "#8eecf5"]
+  // 擴增西門町常駐與晚間逛街人潮（總人口約 115 位真實獨立模擬市民，讓徒步區與紅樓廣場充滿人氣）
+  const extraSurnames = ["陳", "林", "黃", "張", "李", "王", "吳", "劉", "蔡", "楊", "許", "鄭", "謝", "郭", "洪", "邱", "曾", "廖", "賴", "徐", "周", "葉", "蘇", "莊", "呂", "江", "何", "蕭", "羅", "高"]
+  const extraGivenM = ["宇軒", "承翰", "冠宇", "柏翰", "宥翔", "子豪", "俊傑", "哲維", "家瑋", "志豪", "建宏", "宗翰", "品宇", "昱廷", "彥廷", "晨曦", "峻豪", "柏宇", "廷宇", "凱文", "宏達", "明翰", "書豪", "威廷", "冠廷", "仁傑", "政宇", "奕辰", "耀文", "信宏"]
+  const extraGivenF = ["怡君", "雅婷", "佳穎", "詩涵", "品妤", "語彤", "芷晴", "宜蓁", "欣怡", "韻如", "佩珊", "郁婷", "思穎", "心怡", "沛恩", "芸熙", "羽彤", "子晴", "若涵", "筱婷", "映彤", "佳蓉", "婉婷", "靜怡", "惠雯", "千惠", "嘉欣", "巧玲", "采妮", "曼妮"]
+  const extraRoles: { role: string; minAge: number; maxAge: number; job: "food" | "shop" | "cinema" | "none" | "police" | "hotel"; shift: [number, number] | null }[] = [
+    { role: "潮流穿搭客", minAge: 18, maxAge: 28, job: "none", shift: null },
+    { role: "大學生", minAge: 19, maxAge: 24, job: "none", shift: null },
+    { role: "高中生", minAge: 16, maxAge: 18, job: "none", shift: null },
+    { role: "遊客", minAge: 20, maxAge: 42, job: "hotel", shift: null },
+    { role: "觀光客", minAge: 22, maxAge: 52, job: "hotel", shift: null },
+    { role: "上班族", minAge: 25, maxAge: 46, job: "shop", shift: [9, 17.5] },
+    { role: "手搖飲店員", minAge: 19, maxAge: 27, job: "food", shift: [13, 22] },
+    { role: "美妝店員", minAge: 21, maxAge: 32, job: "shop", shift: [13, 22] },
+    { role: "外送員", minAge: 22, maxAge: 44, job: "food", shift: [11, 21] },
+    { role: "攝影師", minAge: 23, maxAge: 38, job: "none", shift: null },
+    { role: "街頭藝人", minAge: 20, maxAge: 35, job: "none", shift: null },
+    { role: "直播主", minAge: 19, maxAge: 29, job: "none", shift: null },
+    { role: "設計師", minAge: 24, maxAge: 37, job: "shop", shift: [11, 19.5] },
+    { role: "廚師", minAge: 26, maxAge: 50, job: "food", shift: [11, 21] },
+    { role: "影城員工", minAge: 20, maxAge: 34, job: "cinema", shift: [14, 23] },
+    { role: "退休", minAge: 60, maxAge: 74, job: "none", shift: null },
+    { role: "警察", minAge: 26, maxAge: 46, job: "police", shift: [14, 23] },
+    { role: "工班", minAge: 28, maxAge: 54, job: "none", shift: [8, 17] },
+  ]
+
+  const colors = [
+    "#d64550",
+    "#2f6f9f",
+    "#3a8f6e",
+    "#d98a2b",
+    "#6c5ce7",
+    "#e0569c",
+    "#2d3436",
+    "#c07b52",
+    "#3c7a89",
+    "#8e44ad",
+    "#b84a39",
+    "#4a6fa5",
+    "#6b8e4e",
+    "#c9a227",
+    "#475569",
+    "#9b4d6d",
+  ]
   const agents: Agent[] = [lin, chen, zhou, gao, wu]
   const femaleNames = new Set([
     "李佩琪",
@@ -236,6 +278,14 @@ export function buildPopulation(places: Place[], homes: Place[]): Agent[] {
     "白冰",
     "宋雨桐",
   ])
+
+  // 西門町核心熱門景點（讓相當比例的逛街與觀光人潮自然集中在漢中街／峨眉街／西門紅樓／六號出口周邊）
+  const coreSpots = places.filter(
+    (p) =>
+      p.cat !== "home" &&
+      Math.hypot(p.x - 10, p.z - 0) < 155,
+  )
+
   named.forEach((spec, i) => {
     const home = spec.job === "hotel" ? (hotels[i % Math.max(1, hotels.length)] ?? homeAt(i)) : homeAt(i + 4)
     let job: Place | undefined
@@ -270,6 +320,62 @@ export function buildPopulation(places: Place[], homes: Place[]): Agent[] {
     if (spec.role === "警察") a.role = "警察"
     agents.push(a)
   })
+
+  // 新增 80 位各具裝扮與生活節奏的西門町街頭人潮
+  const usedNames = new Set(agents.map((a) => a.name))
+  for (let i = 0; i < 80; i++) {
+    const sex: "m" | "f" = i % 2 === 0 ? "f" : "m"
+    const sur = extraSurnames[(i * 7 + 3) % extraSurnames.length]
+    const pool = sex === "f" ? extraGivenF : extraGivenM
+    let fullName = `${sur}${pool[(i * 5 + 2) % pool.length]}`
+    if (usedNames.has(fullName)) fullName = `${sur}${pool[(i * 11 + 7) % pool.length]}`
+    usedNames.add(fullName)
+
+    const spec = extraRoles[i % extraRoles.length]
+    const hAge = hash(`extra-age:${i}`)
+    const age = spec.minAge + Math.floor(hAge * (spec.maxAge - spec.minAge + 1))
+    const home = spec.job === "hotel" ? (hotels[i % Math.max(1, hotels.length)] ?? homeAt(i + 20)) : homeAt(i + 37)
+    let job: Place | undefined
+    if (spec.job === "food") job = food[(i * 5 + 1) % Math.max(1, food.length)]
+    else if (spec.job === "shop") job = shops[(i * 7 + 2) % Math.max(1, shops.length)]
+    else if (spec.job === "cinema") job = cinemas[i % Math.max(1, cinemas.length)]
+    else if (spec.job === "police") job = police[i % Math.max(1, police.length)] ?? red
+    else if (spec.job === "hotel") job = hotels[i % Math.max(1, hotels.length)]
+
+    // 讓多數逛街、學生、遊客與外送員直接從西門町核心商圈出發，一進城就看見熙來攘往的真實人潮
+    const startPlace = coreSpots.length && i < 58 ? coreSpots[(i * 7 + 3) % coreSpots.length] : home
+    const a = baseAgent(
+      {
+        id: `crowd-${i}`,
+        name: fullName,
+        age,
+        role: spec.role,
+        sex,
+        color: spec.role === "警察" ? "#1d4e89" : colors[(i + 5) % colors.length],
+        story: false,
+        x: startPlace.x,
+        z: startPlace.z,
+        jobPlaceId: spec.shift ? (job?.id ?? null) : null,
+        shift: spec.shift,
+        favoritePlaceId: food.length ? food[(i * 11 + 2) % food.length].id : null,
+        hasScooter: spec.role === "外送員" || spec.role === "警察" || (age >= 20 && hash(`sc-ex:${i}`) > 0.72),
+        traits: {
+          night: spec.role === "潮流穿搭客" || spec.role === "直播主" || spec.role === "大學生" ? 0.72 + hash(`tn:${i}`) * 0.25 : hash(`tn:${i}`),
+          social: 0.45 + hash(`ts:${i}`) * 0.5,
+          patience: hash(`tp:${i}`),
+          foodie: 0.35 + hash(`tf:${i}`) * 0.6,
+        },
+        money:
+          spec.role === "遊客" || spec.role === "觀光客"
+            ? 1500 + (i % 7) * 200
+            : spec.role === "高中生" || spec.role === "大學生"
+              ? 220 + (i % 6) * 60
+              : 450 + (i % 9) * 140,
+      },
+      home,
+    )
+    agents.push(a)
+  }
 
   // 讓早晨的記憶有起點。之後的行程由模擬自己長出來。
   for (const a of agents) {

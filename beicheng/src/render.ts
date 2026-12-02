@@ -75,7 +75,7 @@ export function scatterVehicles(map: GameMap, nav: NavGrid): Vehicle[] {
         const side = road.width * 0.22
         const px = x + nx * side
         const pz = z + nz * side
-        const wantCar = (road.kind === "primary" || road.kind === "secondary") && car < 20
+        const wantCar = (road.kind === "primary" || road.kind === "secondary") && car < 34
         const rad = wantCar ? 1.05 : 0.48
         if (circleBlocked(nav, px, pz, rad)) continue
         if (out.some((o) => Math.hypot(o.x - px, o.z - pz) < (wantCar ? 5.2 : 2.6))) continue
@@ -93,7 +93,7 @@ export function scatterVehicles(map: GameMap, nav: NavGrid): Vehicle[] {
             }),
           )
           car++
-        } else if (scooter < 36 && road.kind !== "primary") {
+        } else if (scooter < 64 && road.kind !== "primary") {
           out.push(
             initVehiclePhysics({
               id: `sco-${scooter}`,
@@ -198,7 +198,7 @@ export async function createCity(
     people.set(a.id, rig)
   }
 
-  const playerRig = makePerson(assets, "#d63b48", false, "你", "m", 24)
+  const playerRig = makePerson(assets, "#d63b48", false, "你", "m", 24, "player")
   scene.add(playerRig.group)
 
   const vehicleRigs = new Map<string, VehicleRig>()
@@ -394,19 +394,19 @@ export async function createCity(
       let rig = people.get(a.id)
       if (!rig || Boolean(rig.group.userData.sco) !== sco) {
         if (rig) scene.remove(rig.group)
-        rig = makePerson(assets, a.color, sco, a.role, a.sex, a.age)
+        rig = makePerson(assets, a.color, sco, a.role, a.sex, a.age, a.id)
         rig.group.userData.sco = sco
         scene.add(rig.group)
         people.set(a.id, rig)
       }
       const dx = a.x - state.player.x
       const dz = a.z - state.player.z
-      const near = dx * dx + dz * dz < 60 * 60
+      const near = dx * dx + dz * dz < 82 * 82
       rig.group.visible = near
       if (!near) continue
       const y = livedYears(a.bornMinute, a.age, state.minute)
-      const s = y < 1 ? 0.42 : y < 3 ? 0.55 : y < 6 ? 0.68 : y < 13 ? 0.82 : y < 18 ? 0.93 : 1
-      rig.group.scale.set(s, s, s)
+      const ageScale = y < 1 ? 0.42 : y < 3 ? 0.55 : y < 6 ? 0.68 : y < 13 ? 0.82 : y < 18 ? 0.93 : 1
+      rig.group.scale.set(ageScale * rig.widthScale, ageScale * rig.heightScale, ageScale * rig.widthScale)
       const imp = state.physics.agentImpacts.get(a.id)
       const moving = !imp && a.goal?.stage === "go"
       rig.group.position.set(a.x, 0, a.z)
