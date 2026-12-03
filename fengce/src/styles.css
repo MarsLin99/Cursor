@@ -216,6 +216,72 @@ button:focus-visible, input:focus-visible {
   gap: 22px;
   align-items: start;
 }
+.where {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 10px;
+}
+.where strong { font-size: 22px; letter-spacing: 0.06em; }
+.where button {
+  background: transparent;
+  border: 1px solid var(--ink);
+  padding: 6px 10px;
+}
+@media (min-width: 861px) {
+  .page:has(.listings.has-city) {
+    height: 100vh;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding-bottom: 8px;
+  }
+  .page:has(.listings.has-city) .foot { display: none; }
+  .listings.has-city {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .listings.has-city .layout {
+    flex: 1;
+    min-height: 0;
+    align-items: stretch;
+  }
+  .listings.has-city .list-pane {
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .listings.has-city .list-tools {
+    flex: 0 1 auto;
+    max-height: 46%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .listings.has-city .house-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .listings.has-city .detail-pane {
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .listings.has-city .detail-pane .placeholder,
+  .listings.has-city .detail-pane .dossier {
+    min-height: 100%;
+    box-sizing: border-box;
+  }
+}
 
 .search { display: grid; gap: 6px; }
 .search span { font-size: 13px; letter-spacing: 0.08em; color: var(--muted); }
@@ -513,7 +579,8 @@ tbody th { font-weight: 700; white-space: nowrap; }
   .listings.has-detail .steps,
   .listings.has-detail .lede,
   .listings.has-detail .status,
-  .listings.has-detail .criteria { display: none; }
+  .listings.has-detail .criteria,
+  .listings.has-detail .where { display: none; }
   .choice-row { grid-template-columns: 1fr; }
   .sync-bar { flex-direction: column; align-items: flex-start; }
   .top { flex-direction: column; align-items: flex-start; }

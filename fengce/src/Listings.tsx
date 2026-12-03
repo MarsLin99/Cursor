@@ -175,6 +175,9 @@ export function Listings() {
   const [data, setData] = useState<Payload | null>(null);
   const [failed, setFailed] = useState("");
   const [selectedId, setSelectedId] = useState(() => readHouseId(window.location.hash));
+  const [rechoose, setRechoose] = useState(false);
+  const listRef = useRef<HTMLDivElement>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const onHash = () => setSelectedId(readHouseId(window.location.hash));
@@ -212,6 +215,14 @@ export function Listings() {
     };
   }, [city, district, change, query, page, criteria]);
 
+  useEffect(() => {
+    listRef.current?.scrollTo({ top: 0 });
+  }, [city, district, change, query, page, criteria]);
+
+  useEffect(() => {
+    if (detailRef.current) detailRef.current.scrollTop = 0;
+  }, [selectedId]);
+
   const [detail, setDetail] = useState<Listing | null>(null);
   useEffect(() => {
     if (!selectedId) {
@@ -242,6 +253,7 @@ export function Listings() {
     setDistrict("");
     setPage(1);
     setChange("all");
+    setRechoose(false);
     if (window.location.hash.startsWith("#/house/")) window.location.hash = "#/";
   }
 
@@ -255,29 +267,51 @@ export function Listings() {
   const selected = detail;
   const progress = data?.progress;
 
+  const browsing = Boolean(city) && !rechoose;
+
   return (
-    <section className={selected ? "listings has-detail" : "listings"}>
-      <h1 className="ask">要看哪裡的房子？</h1>
-      <p className="steps">先按縣市，再按區。下面只列出那個地區的物件。</p>
-      <p className="lede">
-        591 正在賣的房子會寫進你選的縣市。國產署正在招標的土地也放在同一個縣市，類型寫「標售」。樂屋網、法拍和銀行拍賣沒有整批公開清單，所以沒有放進來。
-      </p>
-      <div className={selected ? "picker has-item" : "picker"}>
-        <div className="city-grid" role="group" aria-label="縣市">
-          {areas.map((area) => (
-            <button
-              key={area.name}
-              type="button"
-              className={city === area.name ? "city on" : "city"}
-              onClick={() => pickCity(area.name)}
-            >
-              <strong>{area.name}</strong>
-              <small>{cityHint(area)}</small>
-            </button>
-          ))}
+    <section className={["listings", selected ? "has-detail" : "", browsing ? "has-city" : ""].filter(Boolean).join(" ")}>
+      {!browsing && (
+        <>
+          <h1 className="ask">要看哪裡的房子？</h1>
+          <p className="steps">先按縣市，再按區。下面只列出那個地區的物件。</p>
+          <p className="lede">
+            公開清單會寫進你選的縣市，用厝冊自己的欄位排。點開留在本站。
+          </p>
+        </>
+      )}
+      {browsing && (
+        <div className="where">
+          <strong>{district ? `${city}${district}` : `${city}全區`}</strong>
+          <button type="button" onClick={() => setRechoose(true)}>換縣市</button>
         </div>
-        {city && (
-          <>
+      )}
+      {!browsing && (
+        <div className={selected ? "picker has-item" : "picker"}>
+          <div className="city-grid" role="group" aria-label="縣市">
+            {areas.map((area) => (
+              <button
+                key={area.name}
+                type="button"
+                className={city === area.name ? "city on" : "city"}
+                onClick={() => pickCity(area.name)}
+              >
+                <strong>{area.name}</strong>
+                <small>{cityHint(area)}</small>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {progress?.message && <p className="status">{progress.message}</p>}
+      {failed && <p className="none">{failed}</p>}
+      {data?.error && <p className="none">{data.error}</p>}
+
+      {city && (
+        <div className={selected ? "layout has-item" : "layout"}>
+          <div className="list-pane">
+            <div className="list-tools">
             <h2 className="ask-sub">{city}的哪個區？</h2>
             <div className="filters" role="group" aria-label="行政區">
               <button type="button" className={district === "" ? "chip on" : "chip"} onClick={() => pickDistrict("")}>
@@ -295,31 +329,17 @@ export function Listings() {
                 </button>
               ))}
             </div>
-          </>
-        )}
-      </div>
-
-      {progress?.message && <p className="status">{progress.message}</p>}
-      {failed && <p className="none">{failed}</p>}
-      {data?.error && <p className="none">{data.error}</p>}
-
-      {city && (
-        <CriteriaForm
-          criteria={criteria}
-          onChange={(next) => {
-            setCriteria(next);
-            setPage(1);
-          }}
-          onClear={() => {
-            setCriteria(emptyCriteria());
-            setPage(1);
-          }}
-        />
-      )}
-
-      {city && (
-        <div className={selected ? "layout has-item" : "layout"}>
-          <div className="list-pane">
+            <CriteriaForm
+              criteria={criteria}
+              onChange={(next) => {
+                setCriteria(next);
+                setPage(1);
+              }}
+              onClear={() => {
+                setCriteria(emptyCriteria());
+                setPage(1);
+              }}
+            />
             <div className="filters" role="group" aria-label="異動">
               {filters.map((filter) => (
                 <button
@@ -348,6 +368,8 @@ export function Listings() {
                 }}
               />
             </label>
+            </div>
+            <div className="house-scroll" ref={listRef}>
             <p className="count">
               {data ? `${data.matched.toLocaleString("zh-Hant-TW")} 筆` : "讀取中"}
               {data ? `。上一輪 ${data.updatedLabel}。下一輪 ${data.nextLabel}。` : ""}
@@ -422,8 +444,9 @@ export function Listings() {
                 </ul>
               </details>
             )}
+            </div>
           </div>
-          <div className="detail-pane">
+          <div className="detail-pane" ref={detailRef}>
             {selected ? (
               <House item={selected} onBack={() => { window.location.hash = "#/"; }} />
             ) : (
