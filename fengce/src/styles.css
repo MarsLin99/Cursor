@@ -396,25 +396,98 @@ tbody th { font-weight: 700; white-space: nowrap; }
   padding: 6px 10px;
 }
 .house-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.photo, .gallery .hero {
+.photo {
   width: 100%;
+  height: 148px;
   display: block;
   object-fit: cover;
   background: #e6d9c6;
 }
-.photo { height: 148px; }
 .photo.empty, .gallery .photo.empty {
   display: grid;
   place-items: center;
   color: var(--muted);
   font-size: 14px;
 }
+.cover-wrap { position: relative; display: block; }
+.photo-count {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  color: #fff;
+  background: rgba(20, 16, 12, 0.62);
+  padding: 1px 7px;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
 .gallery { display: grid; gap: 8px; margin-bottom: 8px; }
-.gallery .hero { height: 320px; object-fit: contain; background: #241f1a; }
+.stage {
+  position: relative;
+  height: 320px;
+  background: #241f1a;
+  touch-action: pan-y;
+}
+.stage.large { height: min(78vh, 820px); }
+.stage .hero {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+  background: #241f1a;
+  cursor: zoom-in;
+}
+.stage.large .hero { cursor: default; }
+.gallery-nav {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 64px;
+  border: 0;
+  padding: 0;
+  color: #fff;
+  font-size: 48px;
+  line-height: 1;
+  background: linear-gradient(90deg, rgba(20, 16, 12, 0.5), transparent);
+}
+.gallery-nav.next {
+  right: 0;
+  background: linear-gradient(270deg, rgba(20, 16, 12, 0.5), transparent);
+}
+.gallery-nav.prev { left: 0; }
+.gallery-count, .enlarge {
+  position: absolute;
+  bottom: 10px;
+  color: #fff;
+  background: rgba(20, 16, 12, 0.62);
+  border: 0;
+  padding: 2px 8px;
+  font-size: 13px;
+}
+.gallery-count { right: 10px; }
+.enlarge { left: 10px; }
 .thumbs { display: flex; gap: 6px; overflow-x: auto; }
 .thumbs button { padding: 0; border: 2px solid transparent; background: none; line-height: 0; }
 .thumbs button.on { border-color: var(--cinnabar); }
 .thumbs img { width: 84px; height: 60px; object-fit: cover; display: block; }
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  background: rgba(20, 16, 12, 0.92);
+  display: grid;
+  place-items: center;
+  padding: 56px 12px 20px;
+}
+.lightbox-panel { width: min(1100px, 100%); }
+.lightbox-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  color: #fff;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  padding: 6px 12px;
+}
 .change {
   justify-self: start;
   font-size: 12px;

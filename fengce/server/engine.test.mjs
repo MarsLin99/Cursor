@@ -153,8 +153,10 @@ test("只收下 591 的圖片網址，相簿不會被封面小圖蓋掉", () => 
     kind_name: "住宅",
     type: "2",
     photo_url: "https://img1.591.com.tw/house/2026/08/17/1.jpg!400x300.jpg",
+    photoNum: 8,
   });
   assert.match(item.cover, /^https:\/\/img1\.591\.com\.tw\//);
+  assert.equal(item.photoCount, 8);
   assert.equal(safePhoto("https://evil.example/a.jpg"), "");
   assert.equal(safePhoto("http://img1.591.com.tw/a.jpg"), "");
   const album = photosFromAlbum({

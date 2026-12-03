@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent as PointerEvt } from "react";
 
 type Change = "new" | "price" | "other" | "same";
 
@@ -27,6 +27,7 @@ type Listing = {
   landUse: string;
   cover: string;
   photos: string[];
+  photoCount?: number;
   saleDate: string;
   caseNo: string;
   sources: { id: string; name: string }[];
@@ -647,17 +648,30 @@ function Cover({ item }: { item: Listing }) {
     };
   }, [item.id, item.cover, item.caseNo, item.photos]);
   if (!src) return <span className="photo empty">{settled ? "沒有照片" : ""}</span>;
-  return <img className="photo" alt="" src={src} referrerPolicy="no-referrer" />;
+  const count = Math.max(item.photoCount || 0, item.photos?.length || 0);
+  return (
+    <span className="cover-wrap">
+      <img className="photo" alt="" src={src} referrerPolicy="no-referrer" />
+      {count > 1 && <span className="photo-count">{count} 張</span>}
+    </span>
+  );
 }
 
 function Gallery({ item }: { item: Listing }) {
   const initial = item.photos?.length ? item.photos : item.cover ? [item.cover] : [];
   const [photos, setPhotos] = useState(initial);
   const [index, setIndex] = useState(0);
+  const [open, setOpen] = useState(false);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const stripRef = useRef<HTMLDivElement>(null);
+  const origin = useRef<{ x: number; y: number } | null>(null);
+  const swiped = useRef(false);
+
   useEffect(() => {
     const first = item.photos?.length ? item.photos : item.cover ? [item.cover] : [];
     setPhotos(first);
     setIndex(0);
+    setOpen(false);
     if (!String(item.caseNo ?? "").startsWith("591-")) return;
     let stop = false;
     fetch(`/api/listings/${encodeURIComponent(item.id)}/photos`)
@@ -669,18 +683,99 @@ function Gallery({ item }: { item: Listing }) {
     return () => {
       stop = true;
     };
-  }, [item.id, item.cover, item.caseNo, item.photos]);
+  }, [item.id]);
+
+  useEffect(() => {
+    const total = photos.length;
+    if (total < 2) return;
+    for (const delta of [-1, 1]) {
+      const image = new Image();
+      image.src = photos[(index + delta + total) % total];
+    }
+  }, [index, photos]);
+
+  useEffect(() => {
+    const total = photos.length;
+    const onKey = (event: KeyboardEvent) => {
+      const el = event.target as HTMLElement | null;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) return;
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        const delta = event.key === "ArrowLeft" ? -1 : 1;
+        setIndex((current) => (total <= 1 ? current : (current + delta + total) % total));
+      }
+      if (event.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [photos.length]);
+
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    closeRef.current?.focus();
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [open]);
+
+  useEffect(() => {
+    stripRef.current?.querySelector("button.on")?.scrollIntoView({ inline: "center", block: "nearest" });
+  }, [index, photos.length]);
+
+  const go = (delta: number) => {
+    setIndex((current) => {
+      const total = photos.length;
+      if (total <= 1) return current;
+      return (current + delta + total) % total;
+    });
+  };
+
+  const onPointerDown = (event: PointerEvt) => {
+    if ((event.target as HTMLElement).closest("button")) return;
+    origin.current = { x: event.clientX, y: event.clientY };
+    swiped.current = false;
+  };
+  const onPointerUp = (event: PointerEvt) => {
+    if (!origin.current) return;
+    const dx = event.clientX - origin.current.x;
+    const dy = event.clientY - origin.current.y;
+    origin.current = null;
+    if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy)) {
+      swiped.current = true;
+      go(dx < 0 ? 1 : -1);
+    }
+  };
+  const openLarge = () => {
+    if (swiped.current) {
+      swiped.current = false;
+      return;
+    }
+    setOpen(true);
+  };
+
   if (!photos.length) return <p className="photo empty">沒有照片</p>;
+  const many = photos.length > 1;
   return (
     <div className="gallery">
-      <img className="hero" alt="" src={photos[index]} referrerPolicy="no-referrer" />
-      {photos.length > 1 && (
-        <div className="thumbs" role="group" aria-label="照片">
+      <Stage
+        photos={photos}
+        index={index}
+        many={many}
+        go={go}
+        onPointerDown={onPointerDown}
+        onPointerUp={onPointerUp}
+        onOpen={openLarge}
+      />
+      {many && (
+        <div className="thumbs" role="group" aria-label="照片" ref={stripRef}>
           {photos.map((url, photoIndex) => (
             <button
               key={url}
               type="button"
               className={photoIndex === index ? "on" : ""}
+              aria-label={`第 ${photoIndex + 1} 張`}
               onClick={() => setIndex(photoIndex)}
             >
               <img alt="" src={url} referrerPolicy="no-referrer" />
@@ -688,6 +783,71 @@ function Gallery({ item }: { item: Listing }) {
           ))}
         </div>
       )}
+      {open && (
+        <div className="lightbox" role="dialog" aria-modal="true" aria-label="照片" onClick={() => setOpen(false)}>
+          <button ref={closeRef} type="button" className="lightbox-close" onClick={() => setOpen(false)}>
+            關閉
+          </button>
+          <div className="lightbox-panel" onClick={(event) => event.stopPropagation()}>
+            <Stage
+              photos={photos}
+              index={index}
+              many={many}
+              large
+              go={go}
+              onPointerDown={onPointerDown}
+              onPointerUp={onPointerUp}
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Stage({
+  photos,
+  index,
+  many,
+  large,
+  go,
+  onPointerDown,
+  onPointerUp,
+  onOpen,
+}: {
+  photos: string[];
+  index: number;
+  many: boolean;
+  large?: boolean;
+  go: (delta: number) => void;
+  onPointerDown: (event: PointerEvt) => void;
+  onPointerUp: (event: PointerEvt) => void;
+  onOpen?: () => void;
+}) {
+  return (
+    <div className={large ? "stage large" : "stage"} onPointerDown={onPointerDown} onPointerUp={onPointerUp}>
+      <img
+        className="hero"
+        alt=""
+        src={photos[index]}
+        referrerPolicy="no-referrer"
+        draggable={false}
+        onClick={onOpen}
+      />
+      {many && (
+        <>
+          <button type="button" className="gallery-nav prev" aria-label="上一張" onClick={() => go(-1)}>
+            <span aria-hidden="true">‹</span>
+          </button>
+          <button type="button" className="gallery-nav next" aria-label="下一張" onClick={() => go(1)}>
+            <span aria-hidden="true">›</span>
+          </button>
+        </>
+      )}
+      <span className="gallery-count" aria-live="polite">
+        {index + 1} / {photos.length}
+      </span>
+      {onOpen && <button type="button" className="enlarge" onClick={onOpen}>放大</button>}
     </div>
   );
 }

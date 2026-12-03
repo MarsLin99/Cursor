@@ -88,6 +88,7 @@ export function mapSaleHouse(house, now = new Date()) {
     landUse: kind === "土地" ? text(house.layout_origin) : "",
     cover: safePhoto(house.photo_url),
     photos: safePhoto(house.photo_url) ? [safePhoto(house.photo_url)] : [],
+    photoCount: Math.max(0, Number(house.photoNum) || 0) || (safePhoto(house.photo_url) ? 1 : 0),
   };
 }
 

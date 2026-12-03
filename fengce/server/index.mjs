@@ -241,6 +241,7 @@ async function pullPhotos(item, houseId) {
     album = await fetchSalePhotos(houseId, saleToken);
   }
   item.photos = mergePhotos(item.photos, album.photos);
+  item.photoCount = Math.max(Number(item.photoCount) || 0, item.photos.length);
   if (!item.cover && album.cover) item.cover = album.cover;
   saveSoon();
 }

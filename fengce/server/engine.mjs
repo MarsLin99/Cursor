@@ -93,6 +93,7 @@ function stamp(prior, draft, dupNote, updatedAt) {
   else if (prior && diffs.length > 0) change = "other";
   else if (prior) change = "same";
 
+  const photos = mergePhotos(prior?.photos, draft.photos);
   const sentences = [];
   if (!prior) sentences.push("這一輪第一次寫入。");
   if (dupNote) sentences.push(dupNote);
@@ -126,7 +127,8 @@ function stamp(prior, draft, dupNote, updatedAt) {
     parking: Boolean(draft.parking),
     landUse: draft.landUse || "",
     cover: draft.cover || prior?.cover || "",
-    photos: mergePhotos(prior?.photos, draft.photos),
+    photos,
+    photoCount: Math.max(Number(draft.photoCount) || 0, prior?.photoCount || 0, photos.length),
     price: draft.price,
     saleDate: draft.saleDate,
     caseNo: draft.caseNo,
