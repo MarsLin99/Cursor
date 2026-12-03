@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <rect width="32" height="32" rx="4" fill="#f3ecdf"/>
+  <rect x="5" y="5" width="22" height="22" fill="none" stroke="#8f3d32" stroke-width="2"/>
+  <text x="16" y="21" text-anchor="middle" font-size="12" font-family="serif" fill="#8f3d32">冊</text>
+</svg>
