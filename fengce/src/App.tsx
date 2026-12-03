@@ -10,15 +10,16 @@ import {
   type Desk,
   type RecordItem,
 } from "./data";
-import { Listings } from "./Listings";
+import { HouseCompare, Listings, houseCompareIds } from "./Listings";
 
-type View = "listings" | "browse" | "types" | "compare";
+type View = "listings" | "browse" | "types" | "compare" | "channels";
 
 const builtOn = "2026年12月3日";
 
 function parseHash(hash: string): { view: View; itemId?: string } {
   const path = hash.replace(/^#/, "") || "/";
   if (path.startsWith("/types")) return { view: "types" };
+  if (path.startsWith("/channel-compare")) return { view: "channels" };
   if (path.startsWith("/compare")) return { view: "compare" };
   if (path.startsWith("/channels")) return { view: "browse" };
   if (path.startsWith("/item/")) {
@@ -39,12 +40,20 @@ export function App() {
   const [category, setCategory] = useState<string>("all");
   const [desk, setDesk] = useState<Desk | "all">("all");
   const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [houseCompareCount, setHouseCompareCount] = useState(() => houseCompareIds().length);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     const onHash = () => setHash(window.location.hash);
+    const onLists = () => setHouseCompareCount(houseCompareIds().length);
     window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
+    window.addEventListener("fengce-lists", onLists);
+    window.addEventListener("storage", onLists);
+    return () => {
+      window.removeEventListener("hashchange", onHash);
+      window.removeEventListener("fengce-lists", onLists);
+      window.removeEventListener("storage", onLists);
+    };
   }, []);
 
   const route = parseHash(hash);
@@ -128,7 +137,7 @@ export function App() {
             className={route.view === "compare" ? "nav-on" : ""}
             onClick={() => go("#/compare")}
           >
-            比較{compareItems.length > 0 ? ` ${compareItems.length}` : ""}
+            比較{houseCompareCount > 0 ? ` ${houseCompareCount}` : ""}
           </button>
         </nav>
       </header>
@@ -165,7 +174,9 @@ export function App() {
 
       {route.view === "types" && <Types />}
 
-      {route.view === "compare" && (
+      {route.view === "compare" && <HouseCompare />}
+
+      {route.view === "channels" && (
         <Compare
           items={compareItems}
           onOpen={(id) => go(`#/item/${id}`)}
@@ -342,7 +353,10 @@ function Detail({
         <p>{item.summary}</p>
         <div className="dossier-actions">
           <button type="button" onClick={onCompare} disabled={compareFull}>
-            {compared ? "移出比較" : compareFull ? "比較已滿三筆" : "加入比較"}
+            {compared ? "移出管道比較" : compareFull ? "管道比較已滿三筆" : "加入管道比較"}
+          </button>
+          <button type="button" onClick={() => go("#/channel-compare")}>
+            看管道比較
           </button>
         </div>
       </div>
@@ -436,8 +450,8 @@ function Compare({
   return (
     <section className="compare">
       <header>
-        <h2>並排比較</h2>
-        <p>最多三筆。欄位順序與單一建檔相同。</p>
+        <h2>比較管道</h2>
+        <p>最多三筆。這頁比的是買賣管道，不是房子。房子請用上方的比較。</p>
         {items.length > 0 && (
           <button type="button" onClick={onClear}>
             清空比較

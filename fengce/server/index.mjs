@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createCrawl } from "./crawl.mjs";
 import { fetchAll } from "./fetch.mjs";
-import { formatTaipei, matchesFilters, mergeCatalog, nextMidnightTaipei } from "./engine.mjs";
+import { formatTaipei, matchesFilters, mergeCatalog, nextMidnightTaipei, presentListing, sortListings } from "./engine.mjs";
 import { cities, cityByName } from "./regions.mjs";
 import { fetchSalePhotos, fetchSaleToken, mergePhotos, saleHouseId } from "./sale591.mjs";
 
@@ -116,11 +116,18 @@ function listQuery(url) {
   const page = Math.max(1, Number(url.searchParams.get("page") ?? 1) || 1);
   const pageSize = 20;
   const criteria = readCriteria(url);
-  if (city) crawl.requestCity(city);
+  const sort = url.searchParams.get("sort") || "new";
+  const idParam = url.searchParams.get("ids");
+  if (!idParam && city) crawl.requestCity(city);
 
   let rows = state.listings;
-  if (city) rows = rows.filter((item) => item.city === city);
-  if (district) rows = rows.filter((item) => item.district === district);
+  if (idParam) {
+    const wanted = new Set(idParam.split(",").map((part) => part.trim()).filter(Boolean));
+    rows = rows.filter((item) => wanted.has(item.id));
+  } else {
+    if (city) rows = rows.filter((item) => item.city === city);
+    if (district) rows = rows.filter((item) => item.district === district);
+  }
   rows = rows.filter((item) => matchesFilters(item, criteria));
   const counts = {
     new: rows.filter((item) => item.change === "new").length,
@@ -132,13 +139,13 @@ function listQuery(url) {
   }
   if (q) {
     rows = rows.filter((item) =>
-      [item.title, item.address, item.city, item.district, item.zone, item.layout, item.caseNo, item.trade]
+      [item.title, item.address, item.city, item.district, item.zone, item.layout, item.caseNo, item.trade, item.community, ...(item.tags ?? [])]
         .join("\n")
         .toLowerCase()
         .includes(q),
     );
   }
-  rows.sort((a, b) => (b.postedAt || 0) - (a.postedAt || 0) || a.address.localeCompare(b.address, "zh-Hant"));
+  rows = sortListings(rows, sort);
 
   const total = rows.length;
   const pages = Math.max(1, Math.ceil(total / pageSize));
@@ -166,7 +173,7 @@ function listQuery(url) {
   }));
 
   return publicState({
-    items: rows.slice(start, start + pageSize),
+    items: rows.slice(start, start + pageSize).map(presentListing),
     page: Math.min(page, pages),
     pages,
     matched: total,
@@ -199,6 +206,8 @@ function readCriteria(url) {
     landMax: numberParam(url, "landMax"),
     floorMin: numberParam(url, "floorMin"),
     floorMax: numberParam(url, "floorMax"),
+    unitMin: numberParam(url, "unitMin"),
+    unitMax: numberParam(url, "unitMax"),
     rooms: list("rooms"),
     kinds: list("kinds"),
     shapes: list("shapes"),
@@ -269,7 +278,7 @@ const server = createServer(async (request, response) => {
   if (request.method === "GET" && url.pathname.startsWith("/api/listings/")) {
     const id = decodeURIComponent(url.pathname.slice("/api/listings/".length));
     const item = state.listings.find((row) => row.id === id) ?? null;
-    send(response, item ? 200 : 404, item ?? { error: "找不到這筆物件" });
+    send(response, item ? 200 : 404, item ? presentListing(item) : { error: "找不到這筆物件" });
     return;
   }
   if (request.method === "POST" && url.pathname === "/api/sync") {

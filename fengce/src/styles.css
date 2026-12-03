@@ -185,6 +185,7 @@ button:focus-visible, input:focus-visible {
 }
 .criteria-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .criteria h2 { margin: 0; font-size: 20px; letter-spacing: 0.06em; }
+.filters-toggle { display: none; }
 .criteria-head button {
   background: transparent;
   border: 1px solid var(--ink);
@@ -315,7 +316,7 @@ button:focus-visible, input:focus-visible {
   color: var(--muted);
 }
 .group ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.card {
+.card, .house-card {
   width: 100%;
   text-align: left;
   background: var(--paper);
@@ -324,9 +325,57 @@ button:focus-visible, input:focus-visible {
   display: grid;
   gap: 6px;
 }
-.card.current { border-color: var(--ink); }
-.card strong { font-size: 17px; font-weight: 700; }
-.card em {
+.house-card { position: relative; }
+.card-open {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.card-actions {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  display: flex;
+  gap: 6px;
+}
+.card-actions button {
+  background: rgba(247, 241, 230, 0.94);
+  border: 1px solid var(--line);
+  padding: 4px 8px;
+  font-size: 13px;
+}
+.card-actions button.on {
+  background: var(--cinnabar);
+  color: #fff;
+  border-color: var(--cinnabar);
+}
+.community { color: var(--pine); font-size: 13px; }
+.result-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 4px 0 8px;
+}
+.result-bar .count { margin: 0; }
+.result-bar .chip { margin: 0; }
+.sort { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 14px; }
+.sort select, .pager input {
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  padding: 6px 8px;
+}
+.pager form { display: flex; gap: 6px; align-items: center; }
+.pager input { width: 64px; }
+.card.current, .house-card.current { border-color: var(--ink); }
+.card strong, .house-card strong { font-size: 17px; font-weight: 700; }
+.card em, .house-card em {
   font-style: normal;
   color: var(--muted);
   display: -webkit-box;
@@ -581,6 +630,14 @@ tbody th { font-weight: 700; white-space: nowrap; }
   .listings.has-detail .status,
   .listings.has-detail .criteria,
   .listings.has-detail .where { display: none; }
+  .filters-toggle {
+    display: inline-flex;
+    margin: 8px 0;
+    background: var(--paper);
+    border: 1px solid var(--ink);
+    padding: 8px 12px;
+  }
+  .criteria.is-shut { display: none; }
   .choice-row { grid-template-columns: 1fr; }
   .sync-bar { flex-direction: column; align-items: flex-start; }
   .top { flex-direction: column; align-items: flex-start; }

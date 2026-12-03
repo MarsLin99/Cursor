@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { absorb, collapseGroup, finishCity, matchesFilters, mergeCatalog, parseFnpHtml } from "./engine.mjs";
+import { absorb, collapseGroup, finishCity, matchesFilters, mergeCatalog, parseFnpHtml, sortListings } from "./engine.mjs";
 import { mapSaleHouse, mergePhotos, photosFromAlbum, safePhoto } from "./sale591.mjs";
 
 const base = {
@@ -266,4 +266,41 @@ test("逐頁寫入保留其他縣市，寫完才拿掉這個縣市消失的出�
   assert.equal(kept.length, 2);
   const dropped = finishCity(next.listings, "sale591", "台北市", []);
   assert.deepEqual(dropped.map((item) => item.city), ["高雄市"]);
+});
+
+test("未滿一年不要記成 0 年，並收下單價和社區", () => {
+  const item = mapSaleHouse({
+    houseid: 7,
+    title: "新屋",
+    region_name: "台北市",
+    section_name: "內湖區",
+    address: "民權東路",
+    price: 1788,
+    area: 12.63,
+    unitprice: 141.57,
+    kind_name: "住宅",
+    houseage: 0,
+    showhouseage: "10個月",
+    room: "2房1廳1衛",
+    community_name: "聖騎仕",
+    tag: ["近捷運"],
+    type: "2",
+  });
+  assert.equal(item.age, 0);
+  assert.equal(item.ageText, "10個月");
+  assert.equal(item.unitWan, 141.57);
+  assert.equal(item.community, "聖騎仕");
+  assert.deepEqual(item.tags, ["近捷運"]);
+  assert.equal(matchesFilters(item, { unitMax: 150 }), true);
+  assert.equal(matchesFilters(item, { unitMax: 100 }), false);
+});
+
+test("排序把沒有價錢的放最後", () => {
+  const rows = [
+    { address: "乙", price: 300, postedAt: 1 },
+    { address: "甲", price: null, postedAt: 9 },
+    { address: "丙", price: 100, postedAt: 2 },
+  ];
+  assert.deepEqual(sortListings(rows, "price-asc").map((item) => item.address), ["丙", "乙", "甲"]);
+  assert.deepEqual(sortListings(rows, "new").map((item) => item.address), ["甲", "丙", "乙"]);
 });

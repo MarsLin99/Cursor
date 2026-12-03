@@ -53,9 +53,11 @@ export function mapSaleHouse(house, now = new Date()) {
   const layout = parseLayout(house.room);
   const floors = parseFloors(house.floor);
   const age = readAge(house, kind);
-  const tags = Array.isArray(house.tag) ? house.tag.map((tag) => String(tag)) : [];
+  const tags = Array.isArray(house.tag) ? house.tag.map((tag) => String(tag)).filter(Boolean).slice(0, 8) : [];
   const trade = house.is_newhouse || Number(house.type) === 8 ? "新建案" : kind === "土地" ? "土地" : "中古屋";
   const ping = area > 0 ? area : null;
+  const unit = Number(house.unitprice);
+  const unitWan = unit > 0 ? unit : wan > 0 && ping > 0 ? Math.round((wan / ping) * 100) / 100 : null;
   return {
     sourceId: "sale591",
     sourceName: "591售屋",
@@ -75,6 +77,7 @@ export function mapSaleHouse(house, now = new Date()) {
     saleDate: text(house.refreshtime),
     postedAt: Number(house.posttime) || 0,
     age,
+    ageText: ageText(house, kind, age),
     buildYear: age == null ? null : rocYear(clock) - age,
     ping,
     mainPing: main > 0 ? main : null,
@@ -86,6 +89,9 @@ export function mapSaleHouse(house, now = new Date()) {
     kind,
     parking: house.has_carport === 1 || tags.some((tag) => tag.includes("車位")),
     landUse: kind === "土地" ? text(house.layout_origin) : "",
+    community: text(house.community_name),
+    tags,
+    unitWan,
     cover: safePhoto(house.photo_url),
     photos: safePhoto(house.photo_url) ? [safePhoto(house.photo_url)] : [],
     photoCount: Math.max(0, Number(house.photoNum) || 0) || (safePhoto(house.photo_url) ? 1 : 0),
@@ -189,9 +195,18 @@ function readAge(house, kind) {
   if (kind === "土地") return null;
   const shown = String(house.showhouseage ?? "");
   if (shown === "-") return null;
+  if (shown.includes("個月")) return 0;
   const age = Number(house.houseage);
   if (!Number.isFinite(age) || age < 0 || age > 150) return null;
+  if (age === 0 && shown === "") return null;
   return age;
+}
+
+function ageText(house, kind, age) {
+  if (kind === "土地") return "";
+  const shown = String(house.showhouseage ?? "").trim();
+  if (!shown || shown === "-") return age == null ? "" : `${age}年`;
+  return shown;
 }
 
 function numberPrice(value) {

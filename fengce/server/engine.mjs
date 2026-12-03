@@ -129,6 +129,10 @@ function stamp(prior, draft, dupNote, updatedAt) {
     cover: draft.cover || prior?.cover || "",
     photos,
     photoCount: Math.max(Number(draft.photoCount) || 0, prior?.photoCount || 0, photos.length),
+    unitWan: draft.unitWan > 0 ? draft.unitWan : prior?.unitWan ?? null,
+    community: draft.community || prior?.community || "",
+    ageText: draft.ageText || prior?.ageText || "",
+    tags: Array.isArray(draft.tags) && draft.tags.length ? draft.tags : prior?.tags ?? [],
     price: draft.price,
     saleDate: draft.saleDate,
     caseNo: draft.caseNo,
@@ -182,8 +186,54 @@ export function mergeCatalog(previous, incoming, reports, updatedAt) {
   return listings;
 }
 
+export function unitPrice(item) {
+  const given = Number(item?.unitWan);
+  if (given > 0) return given;
+  if (item?.price > 0 && item?.ping > 0) return Math.round((item.price / 10000 / item.ping) * 100) / 100;
+  return null;
+}
+
+export function presentListing(item) {
+  return {
+    ...item,
+    unitWan: unitPrice(item),
+    ageText: item.ageText || (item.age == null ? "" : item.age === 0 ? "未滿1年" : `${item.age}年`),
+    community: item.community || "",
+    tags: Array.isArray(item.tags) ? item.tags : [],
+  };
+}
+
+export function sortListings(rows, sort) {
+  const tie = (a, b) => String(a.address || "").localeCompare(String(b.address || ""), "zh-Hant");
+  const order = {
+    new: (a, b) => (b.postedAt || 0) - (a.postedAt || 0) || tie(a, b),
+    "price-asc": (a, b) => numAsc(a.price, b.price) || tie(a, b),
+    "price-desc": (a, b) => numDesc(a.price, b.price) || tie(a, b),
+    "unit-asc": (a, b) => numAsc(unitPrice(a), unitPrice(b)) || tie(a, b),
+    "unit-desc": (a, b) => numDesc(unitPrice(a), unitPrice(b)) || tie(a, b),
+    "ping-asc": (a, b) => numAsc(a.ping, b.ping) || tie(a, b),
+    "ping-desc": (a, b) => numDesc(a.ping, b.ping) || tie(a, b),
+    "age-asc": (a, b) => numAsc(a.age, b.age) || tie(a, b),
+    "age-desc": (a, b) => numDesc(a.age, b.age) || tie(a, b),
+  };
+  return [...rows].sort(order[sort] || order.new);
+}
+
+function numAsc(a, b) {
+  const missing = (value) => value == null || Number.isNaN(Number(value));
+  if (missing(a) && missing(b)) return 0;
+  if (missing(a)) return 1;
+  if (missing(b)) return -1;
+  return Number(a) - Number(b);
+}
+
+function numDesc(a, b) {
+  return numAsc(b, a);
+}
+
 export function matchesFilters(item, filters = {}) {
   if (!within(item.price, wanToTwd(filters.priceMin), wanToTwd(filters.priceMax))) return false;
+  if (!within(unitPrice(item), filters.unitMin, filters.unitMax)) return false;
   if (!within(item.age, filters.ageMin, filters.ageMax)) return false;
   if (!within(item.buildYear, toRoc(filters.yearMin), toRoc(filters.yearMax))) return false;
   if (!within(item.ping, filters.pingMin, filters.pingMax)) return false;

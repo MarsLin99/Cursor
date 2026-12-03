@@ -16,6 +16,7 @@ type Listing = {
   zone: string;
   price: number | null;
   age: number | null;
+  ageText?: string;
   buildYear: number | null;
   ping: number | null;
   mainPing: number | null;
@@ -28,6 +29,9 @@ type Listing = {
   cover: string;
   photos: string[];
   photoCount?: number;
+  unitWan?: number | null;
+  community?: string;
+  tags?: string[];
   saleDate: string;
   caseNo: string;
   sources: { id: string; name: string }[];
@@ -74,6 +78,8 @@ const changeLabel: Record<Change, string> = {
 type Criteria = {
   priceMin: string;
   priceMax: string;
+  unitMin: string;
+  unitMax: string;
   ageMin: string;
   ageMax: string;
   yearMin: string;
@@ -95,6 +101,8 @@ type Criteria = {
 const emptyCriteria = (): Criteria => ({
   priceMin: "",
   priceMax: "",
+  unitMin: "",
+  unitMax: "",
   ageMin: "",
   ageMax: "",
   yearMin: "",
@@ -124,6 +132,7 @@ const shapeChoices = ["公寓", "電梯大樓", "華廈", "透天厝", "別墅"]
 
 const rangeFields: { min: keyof Criteria; max: keyof Criteria; label: string }[] = [
   { min: "priceMin", max: "priceMax", label: "總價（萬）" },
+  { min: "unitMin", max: "unitMax", label: "單價（萬/坪）" },
   { min: "ageMin", max: "ageMax", label: "屋齡（年）" },
   { min: "yearMin", max: "yearMax", label: "完工年（民國或西元）" },
   { min: "pingMin", max: "pingMax", label: "坪數" },
@@ -146,6 +155,58 @@ function cityHint(area: { stored: number; sourceTotal: number | null; done: bool
   return "點這裡看";
 }
 
+const SAVE_KEY = "fengce-saved";
+const COMPARE_KEY = "fengce-compare";
+const sorts = [
+  { id: "new", label: "最新刊登" },
+  { id: "price-asc", label: "總價低到高" },
+  { id: "price-desc", label: "總價高到低" },
+  { id: "unit-asc", label: "單價低到高" },
+  { id: "unit-desc", label: "單價高到低" },
+  { id: "ping-desc", label: "坪數大到小" },
+  { id: "ping-asc", label: "坪數小到大" },
+  { id: "age-asc", label: "屋齡新到舊" },
+  { id: "age-desc", label: "屋齡舊到新" },
+];
+
+export function houseCompareIds() {
+  return readIds(COMPARE_KEY);
+}
+
+function readIds(key: string) {
+  try {
+    const value = JSON.parse(localStorage.getItem(key) || "[]");
+    return Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeIds(key: string, ids: string[]) {
+  localStorage.setItem(key, JSON.stringify(ids.slice(0, key === COMPARE_KEY ? 4 : 100)));
+  window.dispatchEvent(new Event("fengce-lists"));
+}
+
+function loadCriteria() {
+  const criteria = emptyCriteria();
+  try {
+    const raw = JSON.parse(sessionStorage.getItem("fengce-criteria") || "");
+    if (!raw || typeof raw !== "object") return criteria;
+    const bag = criteria as unknown as Record<string, string>;
+    for (const field of rangeFields) {
+      if (typeof raw[field.min] === "string") bag[field.min] = raw[field.min];
+      if (typeof raw[field.max] === "string") bag[field.max] = raw[field.max];
+    }
+    if (Array.isArray(raw.rooms)) criteria.rooms = raw.rooms.filter((item: unknown) => typeof item === "string");
+    if (Array.isArray(raw.kinds)) criteria.kinds = raw.kinds.filter((item: unknown) => typeof item === "string");
+    if (Array.isArray(raw.shapes)) criteria.shapes = raw.shapes.filter((item: unknown) => typeof item === "string");
+    criteria.parking = Boolean(raw.parking);
+  } catch {
+    return criteria;
+  }
+  return criteria;
+}
+
 function money(value: number | null) {
   if (value == null) return "售價未公開";
   if (value >= 10000) {
@@ -154,6 +215,17 @@ function money(value: number | null) {
     return `${wan.toLocaleString("zh-Hant-TW", { maximumFractionDigits: digits, minimumFractionDigits: 0 })} 萬`;
   }
   return `${Math.round(value).toLocaleString("zh-Hant-TW")} 元`;
+}
+
+function unitNumber(item: Listing) {
+  if (item.unitWan == null || item.unitWan <= 0) return "";
+  return `${item.unitWan.toLocaleString("zh-Hant-TW", { maximumFractionDigits: 2 })} 萬/坪`;
+}
+
+function ageLabel(item: Listing) {
+  if (item.ageText) return item.ageText;
+  if (item.age == null) return "";
+  return item.age === 0 ? "未滿1年" : `${item.age}年`;
 }
 
 function ping(areaText: string) {
@@ -168,14 +240,22 @@ function ping(areaText: string) {
 export function Listings() {
   const [city, setCity] = useState(() => sessionStorage.getItem("fengce-city") ?? "");
   const [district, setDistrict] = useState(() => sessionStorage.getItem("fengce-district") ?? "");
-  const [change, setChange] = useState("all");
-  const [query, setQuery] = useState("");
-  const [criteria, setCriteria] = useState<Criteria>(emptyCriteria);
+  const [change, setChange] = useState(() => sessionStorage.getItem("fengce-change") || "all");
+  const [query, setQuery] = useState(() => sessionStorage.getItem("fengce-q") || "");
+  const [q, setQ] = useState(query);
+  const [criteria, setCriteria] = useState<Criteria>(loadCriteria);
+  const [sort, setSort] = useState(() => sessionStorage.getItem("fengce-sort") || "new");
+  const [savedOnly, setSavedOnly] = useState(() => sessionStorage.getItem("fengce-saved-only") === "1");
+  const [saved, setSaved] = useState(() => readIds(SAVE_KEY));
+  const [compare, setCompare] = useState(() => readIds(COMPARE_KEY));
   const [page, setPage] = useState(1);
+  const [pageDraft, setPageDraft] = useState("1");
   const [data, setData] = useState<Payload | null>(null);
+  const [listLoading, setListLoading] = useState(false);
   const [failed, setFailed] = useState("");
   const [selectedId, setSelectedId] = useState(() => readHouseId(window.location.hash));
   const [rechoose, setRechoose] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(() => criteriaActive(loadCriteria()));
   const listRef = useRef<HTMLDivElement>(null);
   const detailRef = useRef<HTMLDivElement>(null);
 
@@ -188,24 +268,62 @@ export function Listings() {
   useEffect(() => {
     sessionStorage.setItem("fengce-city", city);
     sessionStorage.setItem("fengce-district", district);
-  }, [city, district]);
+    sessionStorage.setItem("fengce-change", change);
+    sessionStorage.setItem("fengce-q", query);
+    sessionStorage.setItem("fengce-sort", sort);
+    sessionStorage.setItem("fengce-saved-only", savedOnly ? "1" : "0");
+    sessionStorage.setItem("fengce-criteria", JSON.stringify(criteria));
+  }, [city, district, change, query, sort, savedOnly, criteria]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setQ(query), 300);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
+  useEffect(() => {
+    const sync = () => {
+      setSaved(readIds(SAVE_KEY));
+      setCompare(readIds(COMPARE_KEY));
+    };
+    window.addEventListener("fengce-lists", sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener("fengce-lists", sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
 
   useEffect(() => {
     let stop = false;
     let timer = 0;
-    async function load() {
+    async function load(quiet = false) {
+      if (!quiet) setListLoading(true);
+      if (savedOnly && saved.length === 0) {
+        setData((current) => current ? { ...current, items: [], matched: 0, pages: 1, page: 1 } : current);
+        setListLoading(false);
+        return;
+      }
       try {
-        const params = new URLSearchParams({ city, district, change, q: query, page: String(page) });
+        const params = new URLSearchParams({ change, q, page: String(page), sort });
+        if (savedOnly) params.set("ids", saved.join(","));
+        else {
+          params.set("city", city);
+          params.set("district", district);
+        }
         appendCriteria(params, criteria);
         const response = await fetch(`/api/listings?${params}`);
         if (!response.ok) throw new Error(String(response.status));
         const body = (await response.json()) as Payload;
         if (stop) return;
-        setData(body);
+        setData((current) => savedOnly && current?.districts?.length && !body.districts.length
+          ? { ...body, areas: current.areas, districts: current.districts }
+          : body);
         setFailed("");
-        if (body.running) timer = window.setTimeout(() => void load(), 1500);
+        if (body.running && !savedOnly) timer = window.setTimeout(() => void load(true), 1500);
       } catch {
         if (!stop) setFailed("物件服務沒有回應。請確認已經在 fengce 資料夾執行 npm run dev。");
+      } finally {
+        if (!stop && !quiet) setListLoading(false);
       }
     }
     void load();
@@ -213,15 +331,20 @@ export function Listings() {
       stop = true;
       window.clearTimeout(timer);
     };
-  }, [city, district, change, query, page, criteria]);
+  }, [city, district, change, q, page, criteria, sort, savedOnly, saved]);
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: 0 });
-  }, [city, district, change, query, page, criteria]);
+  }, [city, district, change, q, page, criteria, sort, savedOnly]);
 
   useEffect(() => {
     if (detailRef.current) detailRef.current.scrollTop = 0;
+    if (window.matchMedia("(max-width: 860px)").matches) window.scrollTo({ top: 0 });
   }, [selectedId]);
+
+  useEffect(() => {
+    if (data?.page) setPageDraft(String(data.page));
+  }, [data?.page]);
 
   const [detail, setDetail] = useState<Listing | null>(null);
   useEffect(() => {
@@ -238,7 +361,9 @@ export function Listings() {
     void fetch(`/api/listings/${encodeURIComponent(selectedId)}`)
       .then(async (response) => (response.ok ? ((await response.json()) as Listing) : null))
       .then((item) => {
-        if (!stop) setDetail(item);
+        if (stop) return;
+        setDetail(item);
+        if (item?.city) setCity((current) => current || item.city);
       })
       .catch(() => {
         if (!stop) setDetail(null);
@@ -260,7 +385,20 @@ export function Listings() {
   function pickDistrict(name: string) {
     setDistrict(name);
     setPage(1);
+    setSavedOnly(false);
     if (window.location.hash.startsWith("#/house/")) window.location.hash = "#/";
+  }
+
+  function toggleSaved(id: string) {
+    const next = saved.includes(id) ? saved.filter((item) => item !== id) : [id, ...saved];
+    setSaved(next);
+    writeIds(SAVE_KEY, next);
+  }
+
+  function toggleCompare(id: string) {
+    const next = compare.includes(id) ? compare.filter((item) => item !== id) : compare.length >= 4 ? compare : [...compare, id];
+    setCompare(next);
+    writeIds(COMPARE_KEY, next);
   }
 
   const areas = data?.areas ?? cityNames.map((name) => ({ name, stored: 0, sourceTotal: null, done: false }));
@@ -329,7 +467,12 @@ export function Listings() {
                 </button>
               ))}
             </div>
+            <button type="button" className="filters-toggle" onClick={() => setFiltersOpen((open) => !open)}>
+              {filtersOpen ? "收合篩選" : "篩選條件"}
+              {criteriaActive(criteria) ? "（已設定）" : ""}
+            </button>
             <CriteriaForm
+              open={filtersOpen}
               criteria={criteria}
               onChange={(next) => {
                 setCriteria(next);
@@ -370,44 +513,105 @@ export function Listings() {
             </label>
             </div>
             <div className="house-scroll" ref={listRef}>
-            <p className="count">
-              {data ? `${data.matched.toLocaleString("zh-Hant-TW")} 筆` : "讀取中"}
-              {data ? `。上一輪 ${data.updatedLabel}。下一輪 ${data.nextLabel}。` : ""}
-            </p>
-            <ul className="house-list">
-              {(data?.items ?? []).map((item) => (
-                <li key={item.id}>
-                  <button
-                    type="button"
-                    className={selectedId === item.id ? "card current" : "card"}
-                    onClick={() => {
-                      window.location.hash = `#/house/${encodeURIComponent(item.id)}`;
-                    }}
-                  >
-                    <Cover item={item} />
-                    <span className="tags">
-                      <i>{item.district || item.city}</i>
-                      <i>{item.trade}</i>
-                      {item.change !== "same" && (
-                        <i className={`change change-${item.change}`}>{changeLabel[item.change]}</i>
-                      )}
-                    </span>
-                    <strong>{item.title}</strong>
-                    <em>
-                      {money(item.price)}
-                      {item.age != null ? ` · ${item.age}年` : ""}
-                      {item.layout ? ` · ${item.layout}` : ""}
-                      {item.ping != null ? ` · ${item.ping}坪` : item.areaText ? ` · ${item.areaText}` : ""}
-                      {item.landPing != null ? ` · 地坪${item.landPing}坪` : ""}
-                    </em>
+            <div className="result-bar">
+              <p className="count">
+                {listLoading ? "讀取中" : savedOnly ? `收藏 ${data ? data.matched.toLocaleString("zh-Hant-TW") : 0} 筆，不限縣市` : data ? `${data.matched.toLocaleString("zh-Hant-TW")} 筆` : "讀取中"}
+              </p>
+              <label className="sort">
+                <span>排序</span>
+                <select
+                  aria-label="排序"
+                  value={sort}
+                  onChange={(event) => {
+                    setSort(event.target.value);
+                    setPage(1);
+                  }}
+                >
+                  {sorts.map((item) => (
+                    <option key={item.id} value={item.id}>{item.label}</option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                className={savedOnly ? "chip on" : "chip"}
+                onClick={() => {
+                  setSavedOnly((current) => !current);
+                  setPage(1);
+                }}
+              >
+                收藏 {saved.length}
+              </button>
+              <button type="button" className="chip" onClick={() => { window.location.hash = "#/compare"; }}>
+                比較 {compare.length}
+              </button>
+            </div>
+            {criteriaActive(criteria) && (
+              <div className="filters" role="group" aria-label="目前條件">
+                {activeChips(criteria).map((chip) => (
+                  <button key={chip.id} type="button" className="chip on" onClick={() => { setCriteria(chip.clear(criteria)); setPage(1); }}>
+                    {chip.label} ×
                   </button>
+                ))}
+              </div>
+            )}
+            <ul className="house-list">
+              {(listLoading && savedOnly ? [] : data?.items ?? []).map((item) => (
+                <li key={item.id}>
+                  <article className={selectedId === item.id ? "house-card current" : "house-card"}>
+                    <button
+                      type="button"
+                      className="card-open"
+                      onClick={() => {
+                        window.location.hash = `#/house/${encodeURIComponent(item.id)}`;
+                      }}
+                    >
+                      <Cover item={item} />
+                      <span className="tags">
+                        <i>{item.district || item.city}</i>
+                        <i>{item.trade}</i>
+                        {item.change !== "same" && (
+                          <i className={`change change-${item.change}`}>{changeLabel[item.change]}</i>
+                        )}
+                        {(item.tags ?? []).slice(0, 2).map((tag) => (
+                          <i key={tag}>{tag}</i>
+                        ))}
+                      </span>
+                      <strong>{item.title}</strong>
+                      {item.community ? <span className="community">{item.community}</span> : null}
+                      <em>
+                        {money(item.price)}
+                        {unitNumber(item) ? ` · 單價 ${unitNumber(item)}` : ""}
+                        {ageLabel(item) ? ` · ${ageLabel(item)}` : ""}
+                        {item.layout ? ` · ${item.layout}` : ""}
+                        {item.ping != null ? ` · ${item.ping}坪` : item.areaText ? ` · ${item.areaText}` : ""}
+                        {item.floor ? ` · ${item.floor}` : ""}
+                        {item.landPing != null ? ` · 地坪${item.landPing}坪` : ""}
+                      </em>
+                    </button>
+                    <div className="card-actions">
+                      <button type="button" className={saved.includes(item.id) ? "on" : ""} onClick={() => toggleSaved(item.id)}>
+                        {saved.includes(item.id) ? "已收藏" : "收藏"}
+                      </button>
+                      <button
+                        type="button"
+                        className={compare.includes(item.id) ? "on" : ""}
+                        disabled={compare.length >= 4 && !compare.includes(item.id)}
+                        onClick={() => toggleCompare(item.id)}
+                      >
+                        {compare.includes(item.id) ? "已加入" : "比較"}
+                      </button>
+                    </div>
+                  </article>
                 </li>
               ))}
             </ul>
-            {data && data.matched === 0 && (
+            {data && data.matched === 0 && !listLoading && (
               <p className="none">
-                {criteriaActive(criteria)
-                  ? "沒有符合這些條件的物件。"
+                {savedOnly
+                  ? "還沒有收藏。在房子上按「收藏」，之後可以從這裡找回來。"
+                  : criteriaActive(criteria)
+                  ? "沒有符合這些條件的物件。可以拿掉上面的條件。"
                   : data.running
                     ? "這個地區還在寫入，請稍等。"
                     : "這個地區目前沒有物件。"}
@@ -424,6 +628,21 @@ export function Listings() {
                 <button type="button" disabled={data.page >= data.pages} onClick={() => setPage(data.page + 1)}>
                   下一頁
                 </button>
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const next = Number(pageDraft);
+                    if (next >= 1 && next <= data.pages) setPage(next);
+                  }}
+                >
+                  <input
+                    aria-label="頁碼"
+                    inputMode="numeric"
+                    value={pageDraft}
+                    onChange={(event) => setPageDraft(event.target.value)}
+                  />
+                  <button type="submit">前往</button>
+                </form>
               </div>
             )}
             {data && data.reports.length > 0 && (
@@ -448,7 +667,15 @@ export function Listings() {
           </div>
           <div className="detail-pane" ref={detailRef}>
             {selected ? (
-              <House item={selected} onBack={() => { window.location.hash = "#/"; }} />
+              <House
+                item={selected}
+                saved={saved.includes(selected.id)}
+                compared={compare.includes(selected.id)}
+                compareFull={compare.length >= 4 && !compare.includes(selected.id)}
+                onSave={() => toggleSaved(selected.id)}
+                onCompare={() => toggleCompare(selected.id)}
+                onBack={() => { window.location.hash = "#/"; }}
+              />
             ) : (
               <div className="placeholder">
                 <h2>選一筆物件</h2>
@@ -464,10 +691,12 @@ export function Listings() {
 
 function CriteriaForm({
   criteria,
+  open,
   onChange,
   onClear,
 }: {
   criteria: Criteria;
+  open: boolean;
   onChange: (next: Criteria) => void;
   onClear: () => void;
 }) {
@@ -480,7 +709,7 @@ function CriteriaForm({
     onChange({ ...criteria, [key]: next });
   }
   return (
-    <form className="criteria" onSubmit={(event) => event.preventDefault()}>
+    <form className={open ? "criteria" : "criteria is-shut"} onSubmit={(event) => event.preventDefault()}>
       <div className="criteria-head">
         <h2>篩選條件</h2>
         <button type="button" onClick={onClear} disabled={!criteriaActive(criteria)}>
@@ -556,6 +785,7 @@ function CriteriaForm({
           ))}
         </div>
       </div>
+      {rangeError(criteria) && <p className="none">{rangeError(criteria)}</p>}
       <div className="choice-row">
         <span>車位</span>
         <div className="filters" role="group" aria-label="車位">
@@ -585,6 +815,58 @@ function appendCriteria(params: URLSearchParams, criteria: Criteria) {
   if (criteria.parking) params.set("parking", "1");
 }
 
+function rangeError(criteria: Criteria) {
+  for (const field of rangeFields) {
+    const min = String(criteria[field.min]).trim();
+    const max = String(criteria[field.max]).trim();
+    if (min && max && Number(min) > Number(max)) return `${field.label}的最低比最高還高。`;
+  }
+  return "";
+}
+
+function activeChips(criteria: Criteria) {
+  const chips: { id: string; label: string; clear: (current: Criteria) => Criteria }[] = [];
+  for (const field of rangeFields) {
+    const min = String(criteria[field.min]).trim();
+    const max = String(criteria[field.max]).trim();
+    if (!min && !max) continue;
+    chips.push({
+      id: field.label,
+      label: `${field.label} ${min || "不限"}–${max || "不限"}`,
+      clear: (current) => ({ ...current, [field.min]: "", [field.max]: "" }),
+    });
+  }
+  for (const room of criteria.rooms) {
+    chips.push({
+      id: `room-${room}`,
+      label: roomChoices.find((choice) => choice.id === room)?.label ?? room,
+      clear: (current) => ({ ...current, rooms: current.rooms.filter((item) => item !== room) }),
+    });
+  }
+  for (const kind of criteria.kinds) {
+    chips.push({
+      id: `kind-${kind}`,
+      label: kind,
+      clear: (current) => ({ ...current, kinds: current.kinds.filter((item) => item !== kind) }),
+    });
+  }
+  for (const shape of criteria.shapes) {
+    chips.push({
+      id: `shape-${shape}`,
+      label: shape,
+      clear: (current) => ({ ...current, shapes: current.shapes.filter((item) => item !== shape) }),
+    });
+  }
+  if (criteria.parking) {
+    chips.push({
+      id: "parking",
+      label: "要有車位",
+      clear: (current) => ({ ...current, parking: false }),
+    });
+  }
+  return chips;
+}
+
 function criteriaActive(criteria: Criteria) {
   return rangeFields.some((field) => String(criteria[field.min]).trim() || String(criteria[field.max]).trim())
     || criteria.rooms.length > 0
@@ -593,12 +875,30 @@ function criteriaActive(criteria: Criteria) {
     || criteria.parking;
 }
 
-function House({ item, onBack }: { item: Listing; onBack: () => void }) {
+function House({
+  item,
+  saved,
+  compared,
+  compareFull,
+  onSave,
+  onCompare,
+  onBack,
+}: {
+  item: Listing;
+  saved: boolean;
+  compared: boolean;
+  compareFull: boolean;
+  onSave: () => void;
+  onCompare: () => void;
+  onBack: () => void;
+}) {
   const rows = [
     { label: "地區", value: `${item.city}${item.district}` },
     { label: "地址", value: item.address },
+    { label: "社區", value: item.community || "" },
     { label: "總價", value: money(item.price) },
-    { label: "屋齡", value: item.age != null ? `${item.age} 年` : "" },
+    { label: "單價", value: unitNumber(item) },
+    { label: "屋齡", value: ageLabel(item) },
     { label: "完工年", value: item.buildYear != null ? `民國 ${item.buildYear} 年` : "" },
     { label: "格局", value: item.layout },
     { label: "樓層", value: item.floor },
@@ -621,6 +921,12 @@ function House({ item, onBack }: { item: Listing; onBack: () => void }) {
       <button type="button" className="back" onClick={onBack}>
         返回列表
       </button>
+      <div className="dossier-actions">
+        <button type="button" onClick={onSave}>{saved ? "已收藏" : "收藏這筆"}</button>
+        <button type="button" onClick={onCompare} disabled={compareFull}>
+          {compared ? "移出比較" : compareFull ? "比較已滿四筆" : "加入比較"}
+        </button>
+      </div>
       <Gallery item={item} />
       {item.change !== "same" && <span className={`change change-${item.change}`}>{changeLabel[item.change]}</span>}
       <h2>{item.title}</h2>
@@ -872,6 +1178,120 @@ function Stage({
       </span>
       {onOpen && <button type="button" className="enlarge" onClick={onOpen}>放大</button>}
     </div>
+  );
+}
+
+export function HouseCompare() {
+  const [ids, setIds] = useState(() => readIds(COMPARE_KEY));
+  const [items, setItems] = useState<Listing[]>([]);
+  const [missing, setMissing] = useState(0);
+  useEffect(() => {
+    const sync = () => setIds(readIds(COMPARE_KEY));
+    window.addEventListener("fengce-lists", sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener("fengce-lists", sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
+  useEffect(() => {
+    if (!ids.length) {
+      setItems([]);
+      setMissing(0);
+      return;
+    }
+    let stop = false;
+    const params = new URLSearchParams({ ids: ids.join(","), page: "1" });
+    void fetch(`/api/listings?${params}`)
+      .then(async (response) => (response.ok ? response.json() : null))
+      .then((body: { items?: Listing[] } | null) => {
+        if (stop) return;
+        const found = body?.items ?? [];
+        const byId = new Map(found.map((item) => [item.id, item]));
+        setItems(ids.map((id) => byId.get(id)).filter((item): item is Listing => Boolean(item)));
+        setMissing(ids.length - found.length);
+      })
+      .catch(() => {
+        if (!stop) setItems([]);
+      });
+    return () => {
+      stop = true;
+    };
+  }, [ids]);
+
+  function remove(id: string) {
+    const next = ids.filter((item) => item !== id);
+    setIds(next);
+    writeIds(COMPARE_KEY, next);
+  }
+
+  const fields: { label: string; value: (item: Listing) => string }[] = [
+    { label: "總價", value: (item) => money(item.price) },
+    { label: "單價", value: (item) => unitNumber(item) || "沒有" },
+    { label: "坪數", value: (item) => (item.ping != null ? `${item.ping} 坪` : item.areaText || "沒有") },
+    { label: "屋齡", value: (item) => ageLabel(item) || "沒有" },
+    { label: "格局", value: (item) => item.layout || "沒有" },
+    { label: "樓層", value: (item) => item.floor || "沒有" },
+    { label: "型態", value: (item) => item.shape || "沒有" },
+    { label: "類型", value: (item) => item.kind || item.trade },
+    { label: "車位", value: (item) => (item.parking ? "有" : "沒寫") },
+    { label: "社區", value: (item) => item.community || "沒有" },
+    { label: "地址", value: (item) => item.address },
+  ];
+
+  return (
+    <section className="compare">
+      <header>
+        <h2>比較房子</h2>
+        <p>最多四筆。欄位並排，方便看總價、單價和坪數差多少。</p>
+        {items.length > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              setIds([]);
+              writeIds(COMPARE_KEY, []);
+            }}
+          >
+            清空比較
+          </button>
+        )}
+      </header>
+      {missing > 0 && <p className="none">{missing} 筆已經不在冊上。</p>}
+      {items.length < 2 ? (
+        <p className="none">
+          {items.length === 0 ? "在物件上按「比較」，再回到這裡並排。" : "再加一筆，就能並排。"}
+        </p>
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <caption>已選房子的條件對照</caption>
+            <thead>
+              <tr>
+                <th>欄位</th>
+                {items.map((item) => (
+                  <th key={item.id} scope="col">
+                    <button type="button" className="text-button" onClick={() => { window.location.hash = `#/house/${encodeURIComponent(item.id)}`; }}>
+                      {item.title}
+                    </button>
+                    <button type="button" className="tiny" onClick={() => remove(item.id)}>移出</button>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {fields.map((field) => (
+                <tr key={field.label}>
+                  <th scope="row">{field.label}</th>
+                  {items.map((item) => (
+                    <td key={item.id}>{field.value(item)}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }
 
