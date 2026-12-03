@@ -97,7 +97,7 @@ export function App() {
             </span>
             <span>
               <strong>厝冊</strong>
-              <small>台灣房屋買賣管道</small>
+              <small>先選縣市，再看房子</small>
             </span>
           </button>
         </div>
@@ -176,7 +176,7 @@ export function App() {
 
       <footer className="foot">
         <p>
-          厝冊記載的是管道怎麼運作，不是在售房屋。拍賣底價、點交與開標時間以主辦機關當日公告為準。登錄網址是文字欄，頁面上沒有對外連結。
+          物件頁先選縣市，再選區。點開任何一筆都留在本站，不會跳去別的網站。
         </p>
       </footer>
     </div>

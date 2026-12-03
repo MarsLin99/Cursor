@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { collapseGroup, mergeCatalog, parseFnpHtml } from "./engine.mjs";
+import { absorb, collapseGroup, finishCity, mergeCatalog, parseFnpHtml } from "./engine.mjs";
+import { mapSaleHouse } from "./sale591.mjs";
 
 const base = {
   sourceId: "fnp",
@@ -83,4 +84,59 @@ test("國產署頁面解析出標示與標底價", () => {
   assert.equal(items[0].city, "新北市");
   assert.equal(items[0].district, "中和區");
   assert.equal(items[0].caseNo, "115-74-1");
+});
+
+test("591 的萬元要換成元，格局分開記", () => {
+  const item = mapSaleHouse({
+    houseid: 21273688,
+    title: "內湖兩房",
+    region_name: "台北市",
+    section_name: "內湖區",
+    address: "民權東路六段123巷",
+    price: 1788,
+    area: 12.63,
+    room: "2房1廳1衛",
+    floor: "4F/5F",
+    kind_name: "住宅",
+    type: "2",
+  });
+  assert.equal(item.price, 17880000);
+  assert.equal(item.address, "台北市內湖區民權東路六段123巷");
+  assert.equal(item.layout, "2房1廳1衛");
+  assert.equal(item.trade, "中古屋");
+  assert.equal(item.areaText, "12.63 坪");
+});
+
+test("逐頁寫入保留其他縣市，寫完才拿掉這個縣市消失的出售物件", () => {
+  const taipei = {
+    ...base,
+    sourceId: "sale591",
+    sourceName: "591售屋",
+    caseNo: "591-1",
+    trade: "中古屋",
+    city: "台北市",
+    district: "大安區",
+    address: "台北市大安區仁愛路",
+    title: "仁愛路",
+    price: 30000000,
+  };
+  const kaohsiung = {
+    ...taipei,
+    caseNo: "591-2",
+    city: "高雄市",
+    district: "新興區",
+    address: "高雄市新興區中山路",
+    title: "中山路",
+  };
+  const first = absorb([], [taipei, kaohsiung], "t1");
+  const next = absorb(first.listings, [{ ...taipei, price: 28000000 }], "t2");
+  assert.equal(next.listings.length, 2);
+  const priced = next.listings.find((item) => item.city === "台北市");
+  assert.equal(priced.price, 28000000);
+  assert.equal(priced.change, "price");
+  assert.match(priced.diffNote, /舊的整筆不保留/);
+  const kept = finishCity(next.listings, "sale591", "台北市", [priced.id]);
+  assert.equal(kept.length, 2);
+  const dropped = finishCity(next.listings, "sale591", "台北市", []);
+  assert.deepEqual(dropped.map((item) => item.city), ["高雄市"]);
 });

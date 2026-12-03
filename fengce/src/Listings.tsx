@@ -10,8 +10,9 @@ type Listing = {
   city: string;
   district: string;
   areaText: string;
-  areaSqm: number | null;
   share: string;
+  layout: string;
+  floor: string;
   zone: string;
   price: number | null;
   saleDate: string;
@@ -22,6 +23,8 @@ type Listing = {
   diffs: { label: string; before: string; after: string }[];
 };
 
+type Area = { name: string; stored: number; sourceTotal: number | null; done: boolean };
+type District = { name: string; stored: number };
 type Report = { id: string; name: string; ok: boolean; count: number; message: string };
 
 type Payload = {
@@ -30,34 +33,57 @@ type Payload = {
   running: boolean;
   error: string;
   reports: Report[];
+  progress: { running: boolean; city: string; written: number; sourceTotal: number; message: string };
   total: number;
   counts: { new: number; price: number; other: number };
   items: Listing[];
   page: number;
   pages: number;
   matched: number;
+  areas: Area[];
+  districts: District[];
 };
 
 const filters: { id: string; label: string }[] = [
   { id: "all", label: "全部" },
-  { id: "new", label: "新增" },
-  { id: "price", label: "價錢異動" },
-  { id: "other", label: "其他異動" },
+  { id: "new", label: "新上架" },
+  { id: "price", label: "價錢有變" },
+  { id: "other", label: "其他有變" },
 ];
 
 const changeLabel: Record<Change, string> = {
-  new: "新增",
-  price: "價錢異動",
-  other: "其他異動",
-  same: "無異動",
+  new: "新上架",
+  price: "價錢有變",
+  other: "其他有變",
+  same: "沒變",
 };
 
+const cityNames = [
+  "台北市", "新北市", "基隆市", "桃園市", "新竹市", "新竹縣", "宜蘭縣",
+  "台中市", "苗栗縣", "彰化縣", "南投縣", "雲林縣", "嘉義市", "嘉義縣",
+  "台南市", "高雄市", "屏東縣", "花蓮縣", "台東縣", "澎湖縣", "金門縣", "連江縣",
+];
+
+function cityHint(area: { stored: number; sourceTotal: number | null; done: boolean }) {
+  const count = area.stored.toLocaleString("zh-Hant-TW");
+  if (area.done) return `${count} 筆`;
+  if (area.sourceTotal) return `寫入中 ${count}`;
+  if (area.stored > 0) return `先有 ${count} 筆`;
+  return "點這裡看";
+}
+
 function money(value: number | null) {
-  if (value == null) return "未填";
+  if (value == null) return "售價未公開";
+  if (value >= 10000) {
+    const wan = value / 10000;
+    const digits = wan >= 100 ? 0 : 2;
+    return `${wan.toLocaleString("zh-Hant-TW", { maximumFractionDigits: digits, minimumFractionDigits: 0 })} 萬`;
+  }
   return `${Math.round(value).toLocaleString("zh-Hant-TW")} 元`;
 }
 
 function ping(areaText: string) {
+  if (areaText.includes("坪")) return "";
   const parts = areaText.split("、").map((part) => part.match(/[\d.]+/));
   const total = parts.reduce((sum, match) => sum + (match ? Number(match[0]) : 0), 0);
   if (!total) return "";
@@ -66,6 +92,8 @@ function ping(areaText: string) {
 }
 
 export function Listings() {
+  const [city, setCity] = useState(() => sessionStorage.getItem("fengce-city") ?? "");
+  const [district, setDistrict] = useState(() => sessionStorage.getItem("fengce-district") ?? "");
   const [change, setChange] = useState("all");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
@@ -80,20 +108,25 @@ export function Listings() {
   }, []);
 
   useEffect(() => {
+    sessionStorage.setItem("fengce-city", city);
+    sessionStorage.setItem("fengce-district", district);
+  }, [city, district]);
+
+  useEffect(() => {
     let stop = false;
     let timer = 0;
     async function load() {
       try {
-        const params = new URLSearchParams({ change, q: query, page: String(page) });
+        const params = new URLSearchParams({ city, district, change, q: query, page: String(page) });
         const response = await fetch(`/api/listings?${params}`);
         if (!response.ok) throw new Error(String(response.status));
         const body = (await response.json()) as Payload;
         if (stop) return;
         setData(body);
         setFailed("");
-        if (body.running) timer = window.setTimeout(() => void load(), 2000);
+        if (body.running) timer = window.setTimeout(() => void load(), 1500);
       } catch {
-        if (!stop) setFailed("物件服務沒有回應。");
+        if (!stop) setFailed("物件服務沒有回應。請確認已經在 fengce 資料夾執行 npm run dev。");
       }
     }
     void load();
@@ -101,7 +134,7 @@ export function Listings() {
       stop = true;
       window.clearTimeout(timer);
     };
-  }, [change, query, page]);
+  }, [city, district, change, query, page]);
 
   const [detail, setDetail] = useState<Listing | null>(null);
   useEffect(() => {
@@ -116,10 +149,7 @@ export function Listings() {
     }
     let stop = false;
     void fetch(`/api/listings/${encodeURIComponent(selectedId)}`)
-      .then(async (response) => {
-        if (!response.ok) return null;
-        return (await response.json()) as Listing;
-      })
+      .then(async (response) => (response.ok ? ((await response.json()) as Listing) : null))
       .then((item) => {
         if (!stop) setDetail(item);
       })
@@ -131,152 +161,210 @@ export function Listings() {
     };
   }, [selectedId, data]);
 
-  const selected = detail;
-
-  async function syncNow() {
-    setFailed("");
-    const response = await fetch("/api/sync", { method: "POST" });
-    if (!response.ok && response.status !== 409) {
-      setFailed("這一輪更新沒有完成。");
-      return;
-    }
+  function pickCity(name: string) {
+    setCity(name);
+    setDistrict("");
     setPage(1);
-    const params = new URLSearchParams({ change, q: query, page: "1" });
-    const body = (await (await fetch(`/api/listings?${params}`)).json()) as Payload;
-    setData(body);
+    setChange("all");
+    if (window.location.hash.startsWith("#/house/")) window.location.hash = "#/";
   }
 
+  function pickDistrict(name: string) {
+    setDistrict(name);
+    setPage(1);
+    if (window.location.hash.startsWith("#/house/")) window.location.hash = "#/";
+  }
+
+  const areas = data?.areas ?? cityNames.map((name) => ({ name, stored: 0, sourceTotal: null, done: false }));
+  const selected = detail;
+  const progress = data?.progress;
+
   return (
-    <section className="listings">
+    <section className={selected ? "listings has-detail" : "listings"}>
+      <h1 className="ask">要看哪裡的房子？</h1>
+      <p className="steps">先按縣市，再按區。下面只列出那個地區的物件。</p>
       <p className="lede">
-        每天 00:00（台北時間）把抓得到的公開清單寫進本冊。同一物件若上一輪就有，只標出差異並換成新的，舊的整筆不留。重複的只留一筆。
+        591 正在賣的房子會寫進你選的縣市。國產署正在招標的土地也放在同一個縣市，類型寫「標售」。樂屋網、法拍和銀行拍賣沒有整批公開清單，所以沒有放進來。
       </p>
-      <div className="sync-bar">
-        <p>
-          上一輪：{data?.updatedLabel ?? "讀取中"}。下一輪：{data?.nextLabel ?? "—" }。
-          {data ? ` 冊上 ${data.total} 筆，其中新增 ${data.counts.new}、價錢異動 ${data.counts.price}。` : ""}
-        </p>
-        <button type="button" onClick={() => void syncNow()} disabled={data?.running}>
-          {data?.running ? "更新中" : "立刻更新"}
-        </button>
+      <div className={selected ? "picker has-item" : "picker"}>
+        <div className="city-grid" role="group" aria-label="縣市">
+          {areas.map((area) => (
+            <button
+              key={area.name}
+              type="button"
+              className={city === area.name ? "city on" : "city"}
+              onClick={() => pickCity(area.name)}
+            >
+              <strong>{area.name}</strong>
+              <small>{cityHint(area)}</small>
+            </button>
+          ))}
+        </div>
+        {city && (
+          <>
+            <h2 className="ask-sub">{city}的哪個區？</h2>
+            <div className="filters" role="group" aria-label="行政區">
+              <button type="button" className={district === "" ? "chip on" : "chip"} onClick={() => pickDistrict("")}>
+                全區
+              </button>
+              {(data?.districts ?? []).map((item) => (
+                <button
+                  key={item.name}
+                  type="button"
+                  className={district === item.name ? "chip on" : "chip"}
+                  onClick={() => pickDistrict(item.name)}
+                >
+                  {item.name}
+                  {item.stored > 0 ? ` ${item.stored}` : ""}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
       </div>
+
+      {progress?.message && <p className="status">{progress.message}</p>}
       {failed && <p className="none">{failed}</p>}
       {data?.error && <p className="none">{data.error}</p>}
 
-      <div className={selected ? "layout has-item" : "layout"}>
-        <div className="list-pane">
-          <label className="search">
-            <span>搜尋物件</span>
-            <input
-              value={query}
-              placeholder="地址、案號、縣市"
-              onChange={(event) => {
-                setQuery(event.target.value);
-                setPage(1);
-              }}
-            />
-          </label>
-          <div className="filters" role="group" aria-label="異動">
-            {filters.map((filter) => (
-              <button
-                key={filter.id}
-                type="button"
-                className={change === filter.id ? "chip on" : "chip"}
-                onClick={() => {
-                  setChange(filter.id);
-                  setPage(1);
-                }}
-              >
-                {filter.label}
-              </button>
-            ))}
-          </div>
-          <p className="count">{data ? `${data.matched} 筆符合` : "讀取中"}</p>
-          <ul className="house-list">
-            {(data?.items ?? []).map((item) => (
-              <li key={item.id}>
+      {city && (
+        <div className={selected ? "layout has-item" : "layout"}>
+          <div className="list-pane">
+            <div className="filters" role="group" aria-label="異動">
+              {filters.map((filter) => (
                 <button
+                  key={filter.id}
                   type="button"
-                  className={selectedId === item.id ? "card current" : "card"}
+                  className={change === filter.id ? "chip on" : "chip"}
                   onClick={() => {
-                    window.location.hash = `#/house/${encodeURIComponent(item.id)}`;
+                    setChange(filter.id);
+                    setPage(1);
                   }}
                 >
-                  <span className={`change change-${item.change}`}>{changeLabel[item.change]}</span>
-                  <strong>{item.address}</strong>
-                  <em>
-                    {item.trade} · {money(item.price)}
-                    {item.district ? ` · ${item.city}${item.district}` : ""}
-                  </em>
+                  {filter.label}
+                  {filter.id === "new" && data ? ` ${data.counts.new}` : ""}
+                  {filter.id === "price" && data ? ` ${data.counts.price}` : ""}
                 </button>
-              </li>
-            ))}
-          </ul>
-          {data && data.matched === 0 && <p className="none">這個篩選目前沒有物件。</p>}
-          {data && data.pages > 1 && (
-            <div className="pager">
-              <button type="button" disabled={data.page <= 1} onClick={() => setPage(data.page - 1)}>
-                上一頁
-              </button>
-              <span>
-                {data.page} / {data.pages}
-              </span>
-              <button type="button" disabled={data.page >= data.pages} onClick={() => setPage(data.page + 1)}>
-                下一頁
-              </button>
+              ))}
             </div>
-          )}
-          {data && data.reports.length > 0 && (
-            <details className="reports">
-              <summary>這一輪各櫃台</summary>
-              <ul>
-                {data.reports.map((report) => (
-                  <li key={report.id}>
-                    <strong>{report.name}</strong>
-                    <span>{report.ok ? `寫入 ${report.count} 筆。` : ""}{report.message}</span>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
+            <label className="search">
+              <span>在{district || city}裡找</span>
+              <input
+                value={query}
+                placeholder="路名、社區、案號"
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  setPage(1);
+                }}
+              />
+            </label>
+            <p className="count">
+              {data ? `${data.matched.toLocaleString("zh-Hant-TW")} 筆` : "讀取中"}
+              {data ? `。上一輪 ${data.updatedLabel}。下一輪 ${data.nextLabel}。` : ""}
+            </p>
+            <ul className="house-list">
+              {(data?.items ?? []).map((item) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    className={selectedId === item.id ? "card current" : "card"}
+                    onClick={() => {
+                      window.location.hash = `#/house/${encodeURIComponent(item.id)}`;
+                    }}
+                  >
+                    <span className="tags">
+                      <i>{item.district || item.city}</i>
+                      <i>{item.trade}</i>
+                      {item.change !== "same" && (
+                        <i className={`change change-${item.change}`}>{changeLabel[item.change]}</i>
+                      )}
+                    </span>
+                    <strong>{item.title}</strong>
+                    <em>
+                      {money(item.price)}
+                      {item.layout ? ` · ${item.layout}` : ""}
+                      {item.areaText ? ` · ${item.areaText}` : ""}
+                    </em>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {data && data.matched === 0 && (
+              <p className="none">
+                {data.running ? "這個地區還在寫入，請稍等。" : "這個地區目前沒有物件。"}
+              </p>
+            )}
+            {data && data.pages > 1 && (
+              <div className="pager">
+                <button type="button" disabled={data.page <= 1} onClick={() => setPage(data.page - 1)}>
+                  上一頁
+                </button>
+                <span>
+                  {data.page} / {data.pages}
+                </span>
+                <button type="button" disabled={data.page >= data.pages} onClick={() => setPage(data.page + 1)}>
+                  下一頁
+                </button>
+              </div>
+            )}
+            {data && data.reports.length > 0 && (
+              <details className="reports">
+                <summary>其他網站為什麼沒有全部放進來</summary>
+                <ul>
+                  {data.reports
+                    .filter((report) => report.id !== "sale591")
+                    .map((report) => (
+                      <li key={report.id}>
+                        <strong>{report.name}</strong>
+                        <span>
+                          {report.ok ? `寫入 ${report.count} 筆。` : ""}
+                          {report.message}
+                        </span>
+                      </li>
+                    ))}
+                </ul>
+              </details>
+            )}
+          </div>
+          <div className="detail-pane">
+            {selected ? (
+              <House item={selected} onBack={() => { window.location.hash = "#/"; }} />
+            ) : (
+              <div className="placeholder">
+                <h2>選一筆物件</h2>
+                <p>點左邊的房子。內容留在本站，不會另開 591 或其他網站。</p>
+              </div>
+            )}
+          </div>
         </div>
-        <div className="detail-pane">
-          {selected ? (
-            <House item={selected} onBack={() => { window.location.hash = "#/"; }} />
-          ) : (
-            <div className="placeholder">
-              <h2>選一筆物件</h2>
-              <p>點開之後留在本站。欄位是厝冊自己的格式，不會改開到別的網站。</p>
-            </div>
-          )}
-        </div>
-      </div>
+      )}
     </section>
   );
 }
 
 function House({ item, onBack }: { item: Listing; onBack: () => void }) {
-  const rows: { label: string; value: string }[] = [
-    { label: "異動", value: changeLabel[item.change] },
-    { label: "交易型態", value: item.trade },
-    { label: "標示", value: item.address },
-    { label: "縣市", value: `${item.city}${item.district}` || "未填" },
-    { label: "面積", value: item.areaText ? `${item.areaText}${ping(item.areaText)}` : "未填" },
-    { label: "持分", value: item.share || "未填" },
-    { label: "使用分區", value: item.zone || "未填" },
+  const rows = [
+    { label: "地區", value: `${item.city}${item.district}` },
+    { label: "地址", value: item.address },
     { label: "總價", value: money(item.price) },
-    { label: "開標或基準日", value: item.saleDate || "未填" },
-    { label: "案號", value: item.caseNo || "未填" },
+    { label: "格局", value: item.layout },
+    { label: "樓層", value: item.floor },
+    { label: "面積", value: item.areaText ? `${item.areaText}${ping(item.areaText)}` : "" },
+    { label: "類型", value: item.trade },
+    { label: "使用分區", value: item.zone },
+    { label: "持分", value: item.share },
+    { label: "日期", value: item.saleDate },
+    { label: "編號", value: item.caseNo },
     { label: "來源", value: item.sources.map((source) => source.name).join("、") },
-    { label: "差異說明", value: item.diffNote || "這一輪沒有需要說明的差異。" },
-  ];
+    { label: "和上一輪的差別", value: item.change === "same" ? "" : item.diffNote },
+  ].filter((row) => row.value);
   return (
     <article className="dossier">
       <button type="button" className="back" onClick={onBack}>
         返回列表
       </button>
-      <span className={`change change-${item.change}`}>{changeLabel[item.change]}</span>
-      <h2>{item.address}</h2>
+      {item.change !== "same" && <span className={`change change-${item.change}`}>{changeLabel[item.change]}</span>}
+      <h2>{item.title}</h2>
       <dl className="spec">
         {rows.map((row) => (
           <div key={row.label}>

@@ -30,53 +30,16 @@ async function fetchFnp() {
   return { ok: true, items, message: `寫入標售 ${items.length} 筆。` };
 }
 
-async function fetchBot() {
-  const page = await getText("https://wwwap.bot.com.tw/house/", 15000);
-  if (page.text.includes("系統維護中")) {
-    return { ok: false, items: [], message: "臺灣銀行法拍查詢目前維護中，這一輪沒有寫入。" };
-  }
-  return { ok: false, items: [], message: "臺灣銀行這頁是查詢表，沒有一次給出整批物件，這一輪沒有寫入。" };
-}
-
-async function fetchTfasc() {
-  const response = await fetch("https://www.tfasc.com.tw/Product/BuzRealEstate/ReadData/6", {
-    method: "POST",
-    headers: {
-      "user-agent": UA,
-      "content-type": "application/x-www-form-urlencoded",
-      "x-requested-with": "XMLHttpRequest",
-    },
-    body: "page=1&pageSize=1",
-    signal: AbortSignal.timeout(15000),
-  });
-  const text = await response.text();
-  if (text.trim().startsWith("{") || text.trim().startsWith("[")) {
-    return { ok: false, items: [], message: "台灣金服有回傳資料格式，但欄位還不能安全對到本冊，這一輪沒有寫入。" };
-  }
-  return { ok: false, items: [], message: "台灣金服的物件清單沒有整批公開檔，這一輪沒有寫入。" };
-}
-
-async function fetchJudicial() {
-  try {
-    const { ok, status } = await getText("http://aomp.judicial.gov.tw/abbs/opendata/Foreclosure.json", 12000);
-    if (!ok) return { ok: false, items: [], message: `司法院開放資料回應 ${status}，這一輪沒有寫入。` };
-    return { ok: false, items: [], message: "司法院開放資料這次沒有可用的待拍整批檔，這一輪沒有寫入。" };
-  } catch (error) {
-    const reason = error instanceof Error ? error.name : "錯誤";
-    return { ok: false, items: [], message: `司法院法拍資料這次連不上（${reason}），舊資料若有會留著。` };
-  }
-}
-
 const networked = {
   fnp: fetchFnp,
-  bot: fetchBot,
-  tfasc: fetchTfasc,
-  judicial: fetchJudicial,
 };
 
 const notes = {
   lvr: "實價登錄是成交行情，不是在售物件。這一輪不寫進物件冊。",
-  sale591: "591 沒有公開的整批物件檔。頁面上的推薦不是全部庫存，這一輪不寫入。",
+  sale591: "591 的出售清單由縣市逐頁寫入。",
+  bot: "臺灣銀行這頁是查詢表，沒有一次給出整批物件，這一輪沒有寫入。",
+  tfasc: "台灣金服的物件清單沒有整批公開檔，這一輪沒有寫入。",
+  judicial: "司法院法拍沒有可下載的待拍整批檔，這一輪沒有寫入。",
 };
 
 export async function fetchAll() {

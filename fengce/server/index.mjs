@@ -2,8 +2,10 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createCrawl } from "./crawl.mjs";
 import { fetchAll } from "./fetch.mjs";
 import { formatTaipei, mergeCatalog, nextMidnightTaipei } from "./engine.mjs";
+import { cities, cityByName } from "./regions.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const storePath = join(root, "../store/catalog.json");
@@ -18,6 +20,15 @@ let state = {
 };
 let timer = null;
 
+const crawl = createCrawl({
+  getListings: () => state.listings,
+  setListings: (listings) => {
+    state.listings = listings;
+  },
+  save,
+  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+});
+
 async function load() {
   try {
     const text = await readFile(storePath, "utf8");
@@ -31,13 +42,12 @@ async function load() {
 async function save() {
   await mkdir(dirname(storePath), { recursive: true });
   const temp = `${storePath}.tmp`;
-  const { running, ...rest } = state;
-  await writeFile(temp, JSON.stringify({ ...rest, running: false }));
+  await writeFile(temp, JSON.stringify({ ...state, running: false }));
   await rename(temp, storePath);
 }
 
 export async function runSync() {
-  if (state.running) return state;
+  if (state.running) return publicState();
   state.running = true;
   state.error = "";
   try {
@@ -47,12 +57,16 @@ export async function runSync() {
     state.reports = reports;
     state.updatedAt = updatedAt;
     await save();
+    void crawl.start().finally(async () => {
+      state.running = false;
+      state.updatedAt = new Date().toISOString();
+      await save().catch(() => {});
+      schedule();
+    });
   } catch (error) {
-    state.error = error instanceof Error ? error.message : "更新失敗";
-  } finally {
     state.running = false;
+    state.error = error instanceof Error ? error.message : "更新失敗";
   }
-  schedule();
   return publicState();
 }
 
@@ -68,58 +82,94 @@ function schedule() {
 
 function publicState(extra = {}) {
   const next = nextMidnightTaipei();
+  const progress = crawl.snapshot();
   return {
     updatedAt: state.updatedAt,
     updatedLabel: state.updatedAt ? formatTaipei(state.updatedAt) : "尚未更新",
     nextLabel: formatTaipei(next),
-    running: state.running,
+    running: state.running || progress.running,
     error: state.error,
     reports: state.reports,
+    progress,
     total: state.listings.length,
-    counts: {
-      new: state.listings.filter((item) => item.change === "new").length,
-      price: state.listings.filter((item) => item.change === "price").length,
-      other: state.listings.filter((item) => item.change === "other").length,
-    },
     ...extra,
   };
 }
 
 function listQuery(url) {
+  const city = (url.searchParams.get("city") ?? "").replace(/臺/g, "台");
+  const district = (url.searchParams.get("district") ?? "").replace(/臺/g, "台");
   const change = url.searchParams.get("change") ?? "all";
   const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
   const page = Math.max(1, Number(url.searchParams.get("page") ?? 1) || 1);
   const pageSize = 20;
+  if (city) crawl.requestCity(city);
+
   let rows = state.listings;
+  if (city) rows = rows.filter((item) => item.city === city);
+  if (district) rows = rows.filter((item) => item.district === district);
+  const counts = {
+    new: rows.filter((item) => item.change === "new").length,
+    price: rows.filter((item) => item.change === "price").length,
+    other: rows.filter((item) => item.change === "other").length,
+  };
   if (change === "new" || change === "price" || change === "other") {
     rows = rows.filter((item) => item.change === change);
   }
   if (q) {
     rows = rows.filter((item) =>
-      [item.title, item.address, item.city, item.district, item.zone, item.caseNo, item.trade, item.diffNote, item.sources.map((source) => source.name).join(" ")]
+      [item.title, item.address, item.city, item.district, item.zone, item.layout, item.caseNo, item.trade]
         .join("\n")
         .toLowerCase()
         .includes(q),
     );
   }
+  rows.sort((a, b) => (b.postedAt || 0) - (a.postedAt || 0) || a.address.localeCompare(b.address, "zh-Hant"));
+
   const total = rows.length;
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const start = (Math.min(page, pages) - 1) * pageSize;
+  const progress = crawl.snapshot();
+  const storedByCity = new Map();
+  const storedByDistrict = new Map();
+  for (const item of state.listings) {
+    storedByCity.set(item.city, (storedByCity.get(item.city) ?? 0) + 1);
+    if (city && item.city === city) {
+      storedByDistrict.set(item.district, (storedByDistrict.get(item.district) ?? 0) + 1);
+    }
+  }
+  const areas = cities.map((entry) => ({
+    name: entry.name,
+    stored: storedByCity.get(entry.name) ?? 0,
+    sourceTotal: progress.totals[entry.name] ?? null,
+    done: progress.done.includes(entry.name),
+  }));
+  const known = cityByName(city);
+  const districtNames = known ? known.districts : [];
+  const districts = districtNames.map((name) => ({
+    name,
+    stored: storedByDistrict.get(name) ?? 0,
+  }));
+
   return publicState({
     items: rows.slice(start, start + pageSize),
     page: Math.min(page, pages),
     pages,
     matched: total,
+    city,
+    district,
+    counts,
+    areas,
+    districts,
   });
 }
 
 function send(response, status, body) {
-  const payload = JSON.stringify(body);
   response.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "no-store",
   });
-  response.end(payload);
+  response.end(JSON.stringify(body));
 }
 
 const server = createServer(async (request, response) => {
@@ -148,7 +198,7 @@ const server = createServer(async (request, response) => {
 
 await load();
 schedule();
-if (!state.updatedAt) void runSync();
+void runSync();
 
 server.listen(port, "127.0.0.1", () => {
   console.log(`厝冊物件服務 http://127.0.0.1:${port}`);

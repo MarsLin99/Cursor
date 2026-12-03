@@ -50,6 +50,7 @@ const compared = [
   ["price", "總價", formatTwd],
   ["saleDate", "開標或基準日", (value) => value || "未填"],
   ["areaText", "面積", (value) => value || "未填"],
+  ["layout", "格局", (value) => value || "未填"],
   ["zone", "使用分區", (value) => value || "未填"],
   ["share", "持分", (value) => value || "未填"],
   ["address", "標示", (value) => value || "未填"],
@@ -78,6 +79,46 @@ export function collapseGroup(group) {
   };
 }
 
+function stamp(prior, draft, dupNote, updatedAt) {
+  const diffs = prior ? fieldDiffs(prior, draft) : [];
+  const priceChanged = diffs.some((diff) => diff.label === "總價");
+  let change = "new";
+  if (prior && priceChanged) change = "price";
+  else if (prior && diffs.length > 0) change = "other";
+  else if (prior) change = "same";
+
+  const sentences = [];
+  if (!prior) sentences.push("這一輪第一次寫入。");
+  if (dupNote) sentences.push(dupNote);
+  if (diffs.length > 0) {
+    sentences.push(diffs.map((diff) => `${diff.label}由 ${diff.before} 改為 ${diff.after}`).join("。") + "。");
+    sentences.push("舊的整筆不保留，畫面上是這一輪的資料。");
+  }
+  return {
+    id: fingerprint(draft),
+    title: draft.title || draft.address,
+    trade: draft.trade,
+    address: draft.address,
+    city: draft.city,
+    district: draft.district,
+    areaSqm: draft.areaSqm,
+    areaText: draft.areaText,
+    share: draft.share,
+    layout: draft.layout || "",
+    floor: draft.floor || "",
+    zone: draft.zone,
+    price: draft.price,
+    saleDate: draft.saleDate,
+    caseNo: draft.caseNo,
+    postedAt: draft.postedAt || 0,
+    sources: draft.sources,
+    change,
+    diffs: prior ? diffs : [],
+    diffNote: sentences.join(""),
+    updatedAt,
+  };
+}
+
 function fieldDiffs(previous, next) {
   const diffs = [];
   for (const [key, label, format] of compared) {
@@ -102,43 +143,9 @@ export function mergeCatalog(previous, incoming, reports, updatedAt) {
   const previousById = new Map(previous.map((item) => [item.id, item]));
   const listings = [];
 
-  for (const [id, group] of groups) {
+  for (const [, group] of groups) {
     const { draft, dupNote } = collapseGroup(group);
-    const prior = previousById.get(id);
-    const diffs = prior ? fieldDiffs(prior, draft) : [];
-    const priceChanged = diffs.some((diff) => diff.label === "總價");
-    let change = "new";
-    if (prior && priceChanged) change = "price";
-    else if (prior && diffs.length > 0) change = "other";
-    else if (prior) change = "same";
-
-    const sentences = [];
-    if (!prior) sentences.push("這一輪第一次寫入。");
-    if (dupNote) sentences.push(dupNote);
-    if (diffs.length > 0) {
-      sentences.push(diffs.map((diff) => `${diff.label}由 ${diff.before} 改為 ${diff.after}`).join("。") + "。");
-      sentences.push("舊的整筆不保留，畫面上是這一輪的資料。");
-    }
-    listings.push({
-      id,
-      title: draft.title || draft.address,
-      trade: draft.trade,
-      address: draft.address,
-      city: draft.city,
-      district: draft.district,
-      areaSqm: draft.areaSqm,
-      areaText: draft.areaText,
-      share: draft.share,
-      zone: draft.zone,
-      price: draft.price,
-      saleDate: draft.saleDate,
-      caseNo: draft.caseNo,
-      sources: draft.sources,
-      change,
-      diffs: prior ? diffs : [],
-      diffNote: sentences.join(""),
-      updatedAt,
-    });
+    listings.push(stamp(previousById.get(fingerprint(draft)), draft, dupNote, updatedAt));
   }
 
   for (const item of previous) {
@@ -150,6 +157,33 @@ export function mergeCatalog(previous, incoming, reports, updatedAt) {
 
   listings.sort((a, b) => a.address.localeCompare(b.address, "zh-Hant"));
   return listings;
+}
+
+export function absorb(previous, incoming, updatedAt) {
+  const byId = new Map(previous.map((item) => [item.id, item]));
+  const groups = new Map();
+  for (const item of incoming) {
+    const key = fingerprint(item);
+    const list = groups.get(key) ?? [];
+    list.push(item);
+    groups.set(key, list);
+  }
+  const seen = [];
+  for (const [id, group] of groups) {
+    const { draft, dupNote } = collapseGroup(group);
+    byId.set(id, stamp(byId.get(id), draft, dupNote, updatedAt));
+    seen.push(id);
+  }
+  return { listings: [...byId.values()], seen };
+}
+
+export function finishCity(listings, sourceId, city, seenIds) {
+  const seen = new Set(seenIds);
+  return listings.filter((item) => {
+    const fromSource = item.sources.some((source) => source.id === sourceId);
+    if (!fromSource || item.city !== city) return true;
+    return seen.has(item.id);
+  });
 }
 
 export function parseCity(address) {

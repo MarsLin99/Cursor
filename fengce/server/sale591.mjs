@@ -1,0 +1,84 @@
+const LIST = "https://bff-house.591.com.tw/v1/web/sale/list";
+
+export async function fetchSaleToken() {
+  const response = await fetch("https://sale.591.com.tw/?regionid=1&shType=list&type=2", {
+    headers: { "user-agent": browser(), accept: "text/html" },
+    redirect: "manual",
+    signal: AbortSignal.timeout(15000),
+  });
+  const cookie = response.headers.getSetCookie?.() ?? [];
+  const joined = cookie.join(";") || response.headers.get("set-cookie") || "";
+  const token = joined.match(/T591_TOKEN=([^;]+)/)?.[1] ?? "";
+  if (!token) throw new Error("591 沒有給查詢憑證");
+  return token;
+}
+
+export async function fetchSalePage(regionId, firstRow, token) {
+  const url = new URL(LIST);
+  url.searchParams.set("regionid", String(regionId));
+  url.searchParams.set("type", "2");
+  url.searchParams.set("shType", "list");
+  url.searchParams.set("category", "1");
+  url.searchParams.set("firstRow", String(firstRow));
+  const response = await fetch(url, {
+    headers: {
+      "user-agent": browser(),
+      accept: "application/json",
+      device: "pc",
+      deviceid: token,
+      referer: "https://sale.591.com.tw/",
+    },
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!response.ok) throw new Error(`591 回應 ${response.status}`);
+  const body = await response.json();
+  const data = body?.data ?? {};
+  const houses = Array.isArray(data.house_list) ? data.house_list : [];
+  return {
+    total: Number(data.total) || 0,
+    items: houses.map(mapSaleHouse).filter((item) => item.city && item.caseNo),
+  };
+}
+
+export function mapSaleHouse(house) {
+  const city = text(house.region_name);
+  const district = text(house.section_name);
+  const street = text(house.address || house.street_name);
+  const address = `${city}${district}${street}`;
+  const wan = numberPrice(house.price) || numberPrice(house.show_price);
+  const area = Number(house.area);
+  const trade = house.is_newhouse || Number(house.type) === 8 ? "新建案" : "中古屋";
+  return {
+    sourceId: "sale591",
+    sourceName: "591售屋",
+    caseNo: house.houseid ? `591-${house.houseid}` : "",
+    trade,
+    title: text(house.title) || address,
+    address: address || text(house.title),
+    city,
+    district,
+    areaSqm: area > 0 ? Math.round(area * 3.305785 * 100) / 100 : null,
+    areaText: area > 0 ? `${area} 坪` : "",
+    share: "",
+    layout: text(house.room),
+    floor: text(house.floor),
+    zone: text(house.kind_name),
+    price: wan > 0 ? Math.round(wan * 10000) : null,
+    saleDate: text(house.refreshtime),
+    postedAt: Number(house.posttime) || 0,
+  };
+}
+
+function numberPrice(value) {
+  if (typeof value === "number") return value;
+  const match = String(value ?? "").replace(/,/g, "").match(/[\d.]+/);
+  return match ? Number(match[0]) : 0;
+}
+
+function text(value) {
+  return String(value ?? "").replace(/臺/g, "台").replace(/\s+/g, "").trim();
+}
+
+function browser() {
+  return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+}
