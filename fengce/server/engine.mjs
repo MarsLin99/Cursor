@@ -1,3 +1,5 @@
+import { mergePhotos } from "./sale591.mjs";
+
 export function formatTwd(value) {
   if (value == null || Number.isNaN(value)) return "未填";
   return `${Math.round(value).toLocaleString("zh-Hant-TW")} 元`;
@@ -123,6 +125,8 @@ function stamp(prior, draft, dupNote, updatedAt) {
     kind: draft.kind || "",
     parking: Boolean(draft.parking),
     landUse: draft.landUse || "",
+    cover: draft.cover || prior?.cover || "",
+    photos: mergePhotos(prior?.photos, draft.photos),
     price: draft.price,
     saleDate: draft.saleDate,
     caseNo: draft.caseNo,

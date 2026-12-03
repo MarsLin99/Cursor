@@ -25,6 +25,8 @@ type Listing = {
   kind: string;
   parking: boolean;
   landUse: string;
+  cover: string;
+  photos: string[];
   saleDate: string;
   caseNo: string;
   sources: { id: string; name: string }[];
@@ -359,6 +361,7 @@ export function Listings() {
                       window.location.hash = `#/house/${encodeURIComponent(item.id)}`;
                     }}
                   >
+                    <Cover item={item} />
                     <span className="tags">
                       <i>{item.district || item.city}</i>
                       <i>{item.trade}</i>
@@ -594,6 +597,7 @@ function House({ item, onBack }: { item: Listing; onBack: () => void }) {
       <button type="button" className="back" onClick={onBack}>
         返回列表
       </button>
+      <Gallery item={item} />
       {item.change !== "same" && <span className={`change change-${item.change}`}>{changeLabel[item.change]}</span>}
       <h2>{item.title}</h2>
       <dl className="spec">
@@ -605,6 +609,86 @@ function House({ item, onBack }: { item: Listing; onBack: () => void }) {
         ))}
       </dl>
     </article>
+  );
+}
+
+function Cover({ item }: { item: Listing }) {
+  const ready = item.cover || item.photos?.[0] || "";
+  const [src, setSrc] = useState(ready);
+  const [settled, setSettled] = useState(Boolean(ready) || !String(item.caseNo ?? "").startsWith("591-"));
+  useEffect(() => {
+    const first = item.cover || item.photos?.[0] || "";
+    if (first) {
+      setSrc(first);
+      setSettled(true);
+      return;
+    }
+    if (!String(item.caseNo ?? "").startsWith("591-")) {
+      setSrc("");
+      setSettled(true);
+      return;
+    }
+    let stop = false;
+    setSettled(false);
+    fetch(`/api/listings/${encodeURIComponent(item.id)}/photos`)
+      .then(async (response) => (response.ok ? response.json() : null))
+      .then((body: { photos?: string[]; cover?: string } | null) => {
+        if (stop) return;
+        setSrc(body?.cover || body?.photos?.[0] || "");
+      })
+      .catch(() => {
+        if (!stop) setSrc("");
+      })
+      .finally(() => {
+        if (!stop) setSettled(true);
+      });
+    return () => {
+      stop = true;
+    };
+  }, [item.id, item.cover, item.caseNo, item.photos]);
+  if (!src) return <span className="photo empty">{settled ? "沒有照片" : ""}</span>;
+  return <img className="photo" alt="" src={src} referrerPolicy="no-referrer" />;
+}
+
+function Gallery({ item }: { item: Listing }) {
+  const initial = item.photos?.length ? item.photos : item.cover ? [item.cover] : [];
+  const [photos, setPhotos] = useState(initial);
+  const [index, setIndex] = useState(0);
+  useEffect(() => {
+    const first = item.photos?.length ? item.photos : item.cover ? [item.cover] : [];
+    setPhotos(first);
+    setIndex(0);
+    if (!String(item.caseNo ?? "").startsWith("591-")) return;
+    let stop = false;
+    fetch(`/api/listings/${encodeURIComponent(item.id)}/photos`)
+      .then(async (response) => (response.ok ? response.json() : null))
+      .then((body: { photos?: string[] } | null) => {
+        if (!stop && body?.photos?.length) setPhotos(body.photos);
+      })
+      .catch(() => {});
+    return () => {
+      stop = true;
+    };
+  }, [item.id, item.cover, item.caseNo, item.photos]);
+  if (!photos.length) return <p className="photo empty">沒有照片</p>;
+  return (
+    <div className="gallery">
+      <img className="hero" alt="" src={photos[index]} referrerPolicy="no-referrer" />
+      {photos.length > 1 && (
+        <div className="thumbs" role="group" aria-label="照片">
+          {photos.map((url, photoIndex) => (
+            <button
+              key={url}
+              type="button"
+              className={photoIndex === index ? "on" : ""}
+              onClick={() => setIndex(photoIndex)}
+            >
+              <img alt="" src={url} referrerPolicy="no-referrer" />
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 

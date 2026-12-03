@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { absorb, collapseGroup, finishCity, matchesFilters, mergeCatalog, parseFnpHtml } from "./engine.mjs";
-import { mapSaleHouse } from "./sale591.mjs";
+import { mapSaleHouse, mergePhotos, photosFromAlbum, safePhoto } from "./sale591.mjs";
 
 const base = {
   sourceId: "fnp",
@@ -139,6 +139,38 @@ test("整頁轉換不會把序號當成日期", () => {
   const items = [row, row].map(mapSaleHouse);
   assert.equal(items[1].age, 3);
   assert.equal(typeof items[1].buildYear, "number");
+});
+
+test("只收下 591 的圖片網址，相簿不會被封面小圖蓋掉", () => {
+  const item = mapSaleHouse({
+    houseid: 1,
+    title: "有照片",
+    region_name: "台北市",
+    section_name: "大安區",
+    address: "仁愛路",
+    price: 1000,
+    area: 20,
+    kind_name: "住宅",
+    type: "2",
+    photo_url: "https://img1.591.com.tw/house/2026/08/17/1.jpg!400x300.jpg",
+  });
+  assert.match(item.cover, /^https:\/\/img1\.591\.com\.tw\//);
+  assert.equal(safePhoto("https://evil.example/a.jpg"), "");
+  assert.equal(safePhoto("http://img1.591.com.tw/a.jpg"), "");
+  const album = photosFromAlbum({
+    data: {
+      list: [{
+        items: [
+          { photo: "https://img1.591.com.tw/house/a.jpg!1000x.water2.jpg", thumbPhoto: "https://img2.591.com.tw/house/a.jpg!400x300.water2.jpg", isCover: 1 },
+          { photo: "https://img1.591.com.tw/house/b.jpg!1000x.water2.jpg" },
+        ],
+      }],
+    },
+  });
+  assert.equal(album.photos.length, 2);
+  const merged = mergePhotos(album.photos, ["https://img1.591.com.tw/house/a.jpg!400x300.jpg"]);
+  assert.equal(merged.length, 2);
+  assert.match(merged[0], /1000x/);
 });
 
 test("土地的坪數記成地坪，沒有屋齡", () => {

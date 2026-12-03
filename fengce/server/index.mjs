@@ -6,6 +6,7 @@ import { createCrawl } from "./crawl.mjs";
 import { fetchAll } from "./fetch.mjs";
 import { formatTaipei, matchesFilters, mergeCatalog, nextMidnightTaipei } from "./engine.mjs";
 import { cities, cityByName } from "./regions.mjs";
+import { fetchSalePhotos, fetchSaleToken, mergePhotos, saleHouseId } from "./sale591.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const storePath = join(root, "../store/catalog.json");
@@ -19,6 +20,9 @@ let state = {
   error: "",
 };
 let timer = null;
+let saveTimer = null;
+let saleToken = "";
+const photoJobs = new Map();
 
 const crawl = createCrawl({
   getListings: () => state.listings,
@@ -37,6 +41,14 @@ async function load() {
   } catch {
     state.listings = [];
   }
+}
+
+function saveSoon() {
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    save().catch(() => {});
+  }, 1500);
 }
 
 async function save() {
@@ -201,6 +213,38 @@ function numberParam(url, key) {
   return Number.isFinite(value) ? value : null;
 }
 
+async function loadPhotos(id) {
+  const item = state.listings.find((row) => row.id === id);
+  if (!item) return null;
+  const houseId = saleHouseId(item.caseNo);
+  if (!houseId) return { photos: item.photos ?? [], cover: item.cover ?? "" };
+  if ((item.photos?.length ?? 0) > 1) return { photos: item.photos, cover: item.cover ?? item.photos[0] };
+  if (!photoJobs.has(houseId)) {
+    photoJobs.set(houseId, pullPhotos(item, houseId).finally(() => photoJobs.delete(houseId)));
+  }
+  try {
+    await photoJobs.get(houseId);
+  } catch {
+    return { photos: item.photos ?? [], cover: item.cover ?? "" };
+  }
+  return { photos: item.photos ?? [], cover: item.cover ?? item.photos?.[0] ?? "" };
+}
+
+async function pullPhotos(item, houseId) {
+  if (!saleToken) saleToken = await fetchSaleToken();
+  let album;
+  try {
+    album = await fetchSalePhotos(houseId, saleToken);
+  } catch {
+    saleToken = "";
+    saleToken = await fetchSaleToken();
+    album = await fetchSalePhotos(houseId, saleToken);
+  }
+  item.photos = mergePhotos(item.photos, album.photos);
+  if (!item.cover && album.cover) item.cover = album.cover;
+  saveSoon();
+}
+
 function send(response, status, body) {
   response.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
@@ -213,6 +257,12 @@ const server = createServer(async (request, response) => {
   const url = new URL(request.url ?? "/", "http://127.0.0.1");
   if (request.method === "GET" && url.pathname === "/api/listings") {
     send(response, 200, listQuery(url));
+    return;
+  }
+  if (request.method === "GET" && url.pathname.startsWith("/api/listings/") && url.pathname.endsWith("/photos")) {
+    const id = decodeURIComponent(url.pathname.slice("/api/listings/".length, -"/photos".length));
+    const photos = await loadPhotos(id);
+    send(response, photos ? 200 : 404, photos ?? { error: "找不到這筆物件" });
     return;
   }
   if (request.method === "GET" && url.pathname.startsWith("/api/listings/")) {

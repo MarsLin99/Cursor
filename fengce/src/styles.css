@@ -396,6 +396,25 @@ tbody th { font-weight: 700; white-space: nowrap; }
   padding: 6px 10px;
 }
 .house-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.photo, .gallery .hero {
+  width: 100%;
+  display: block;
+  object-fit: cover;
+  background: #e6d9c6;
+}
+.photo { height: 148px; }
+.photo.empty, .gallery .photo.empty {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 14px;
+}
+.gallery { display: grid; gap: 8px; margin-bottom: 8px; }
+.gallery .hero { height: 320px; object-fit: contain; background: #241f1a; }
+.thumbs { display: flex; gap: 6px; overflow-x: auto; }
+.thumbs button { padding: 0; border: 2px solid transparent; background: none; line-height: 0; }
+.thumbs button.on { border-color: var(--cinnabar); }
+.thumbs img { width: 84px; height: 60px; object-fit: cover; display: block; }
 .change {
   justify-self: start;
   font-size: 12px;

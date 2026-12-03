@@ -86,7 +86,80 @@ export function mapSaleHouse(house, now = new Date()) {
     kind,
     parking: house.has_carport === 1 || tags.some((tag) => tag.includes("車位")),
     landUse: kind === "土地" ? text(house.layout_origin) : "",
+    cover: safePhoto(house.photo_url),
+    photos: safePhoto(house.photo_url) ? [safePhoto(house.photo_url)] : [],
   };
+}
+
+const PHOTOS = "https://bff-house.591.com.tw/v1/ware/photos";
+
+export function saleHouseId(caseNo) {
+  return String(caseNo ?? "").match(/^591-(\d+)$/)?.[1] ?? "";
+}
+
+export async function fetchSalePhotos(houseId, token) {
+  const url = new URL(PHOTOS);
+  url.searchParams.set("id", String(houseId));
+  url.searchParams.set("type", "2");
+  const response = await fetch(url, {
+    headers: {
+      "user-agent": browser(),
+      accept: "application/json",
+      device: "pc",
+      deviceid: token,
+      referer: "https://sale.591.com.tw/",
+    },
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) throw new Error(`591 照片回應 ${response.status}`);
+  return photosFromAlbum(await response.json());
+}
+
+export function photosFromAlbum(body) {
+  const photos = [];
+  let cover = "";
+  for (const group of body?.data?.list ?? []) {
+    for (const item of group?.items ?? []) {
+      const full = safePhoto(item.photo) || safePhoto(item.origPhoto) || safePhoto(item.thumbPhoto);
+      const thumb = safePhoto(item.thumbPhoto) || full;
+      if (full) photos.push(full);
+      if (!cover || item.isCover) cover = thumb || cover;
+    }
+  }
+  return { photos: mergePhotos([], photos), cover };
+}
+
+export function mergePhotos(previous, incoming) {
+  const order = [];
+  const chosen = new Map();
+  function add(url) {
+    const safe = safePhoto(url);
+    if (!safe) return;
+    const key = safe.split("!")[0];
+    if (!chosen.has(key)) order.push(key);
+    const current = chosen.get(key);
+    if (!current || photoRank(safe) > photoRank(current)) chosen.set(key, safe);
+  }
+  for (const url of previous ?? []) add(url);
+  for (const url of incoming ?? []) add(url);
+  return order.map((key) => chosen.get(key)).slice(0, 40);
+}
+
+export function safePhoto(url) {
+  try {
+    const parsed = new URL(String(url ?? ""));
+    if (parsed.protocol !== "https:") return "";
+    if (!/^img\d+\.591\.com\.tw$/.test(parsed.hostname)) return "";
+    return parsed.toString();
+  } catch {
+    return "";
+  }
+}
+
+function photoRank(url) {
+  if (url.includes("1000x")) return 3;
+  if (url.includes("water2") && !url.includes("400x300")) return 2;
+  return 1;
 }
 
 export function rocYear(date = new Date()) {
