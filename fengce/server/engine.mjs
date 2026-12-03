@@ -51,10 +51,14 @@ const compared = [
   ["saleDate", "開標或基準日", (value) => value || "未填"],
   ["areaText", "面積", (value) => value || "未填"],
   ["layout", "格局", (value) => value || "未填"],
+  ["age", "屋齡", (value) => (value == null || value === "" ? "未填" : `${value}年`)],
+  ["ping", "坪數", (value) => (value == null || value === "" ? "未填" : `${value}坪`)],
   ["zone", "使用分區", (value) => value || "未填"],
   ["share", "持分", (value) => value || "未填"],
   ["address", "標示", (value) => value || "未填"],
 ];
+
+const fillOnly = new Set(["age", "ping", "mainPing", "landPing", "buildYear", "rooms", "zone"]);
 
 export function collapseGroup(group) {
   const ranked = [...group].sort((a, b) => score(b) - score(a));
@@ -107,6 +111,18 @@ function stamp(prior, draft, dupNote, updatedAt) {
     layout: draft.layout || "",
     floor: draft.floor || "",
     zone: draft.zone,
+    age: draft.age ?? null,
+    buildYear: draft.buildYear ?? null,
+    ping: draft.ping ?? null,
+    mainPing: draft.mainPing ?? null,
+    landPing: draft.landPing ?? null,
+    rooms: draft.rooms ?? null,
+    floorFrom: draft.floorFrom ?? null,
+    floorTo: draft.floorTo ?? null,
+    shape: draft.shape || "",
+    kind: draft.kind || "",
+    parking: Boolean(draft.parking),
+    landUse: draft.landUse || "",
     price: draft.price,
     saleDate: draft.saleDate,
     caseNo: draft.caseNo,
@@ -124,6 +140,7 @@ function fieldDiffs(previous, next) {
   for (const [key, label, format] of compared) {
     const before = previous[key];
     const after = next[key];
+    if (fillOnly.has(key) && (before == null || before === "")) continue;
     const same = key === "price" ? samePrice(before, after) : String(before ?? "") === String(after ?? "");
     if (!same) diffs.push({ label, before: format(before), after: format(after) });
   }
@@ -157,6 +174,57 @@ export function mergeCatalog(previous, incoming, reports, updatedAt) {
 
   listings.sort((a, b) => a.address.localeCompare(b.address, "zh-Hant"));
   return listings;
+}
+
+export function matchesFilters(item, filters = {}) {
+  if (!within(item.price, wanToTwd(filters.priceMin), wanToTwd(filters.priceMax))) return false;
+  if (!within(item.age, filters.ageMin, filters.ageMax)) return false;
+  if (!within(item.buildYear, toRoc(filters.yearMin), toRoc(filters.yearMax))) return false;
+  if (!within(item.ping, filters.pingMin, filters.pingMax)) return false;
+  if (!within(item.mainPing, filters.mainMin, filters.mainMax)) return false;
+  if (!within(item.landPing, filters.landMin, filters.landMax)) return false;
+  if (!floorsOverlap(item, filters.floorMin, filters.floorMax)) return false;
+  if (!roomsOk(item.rooms, filters.rooms)) return false;
+  if (!oneOf(item.kind, filters.kinds)) return false;
+  if (!oneOf(item.shape, filters.shapes)) return false;
+  if (filters.parking && !item.parking) return false;
+  return true;
+}
+
+function within(value, min, max) {
+  if (min == null && max == null) return true;
+  if (value == null || Number.isNaN(Number(value))) return false;
+  if (min != null && value < min) return false;
+  if (max != null && value > max) return false;
+  return true;
+}
+
+function wanToTwd(value) {
+  return value == null ? null : value * 10000;
+}
+
+function toRoc(value) {
+  if (value == null) return null;
+  return value >= 1912 ? value - 1911 : value;
+}
+
+function floorsOverlap(item, min, max) {
+  if (min == null && max == null) return true;
+  if (item.floorFrom == null || item.floorTo == null) return false;
+  const lo = min ?? Number.NEGATIVE_INFINITY;
+  const hi = max ?? Number.POSITIVE_INFINITY;
+  return item.floorTo >= lo && item.floorFrom <= hi;
+}
+
+function roomsOk(rooms, selected) {
+  if (!selected || selected.length === 0) return true;
+  if (rooms == null) return false;
+  return selected.some((choice) => (choice === "4+" ? rooms >= 4 : rooms === Number(choice)));
+}
+
+function oneOf(value, selected) {
+  if (!selected || selected.length === 0) return true;
+  return selected.includes(value);
 }
 
 export function absorb(previous, incoming, updatedAt) {

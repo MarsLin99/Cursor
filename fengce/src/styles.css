@@ -175,6 +175,41 @@ button:focus-visible, input:focus-visible {
 .city.on small { color: #efe6d6; }
 .status { color: var(--pine); margin: 8px 0 16px; }
 
+.criteria {
+  display: grid;
+  gap: 12px;
+  margin: 0 0 18px;
+  padding: 14px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+}
+.criteria-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.criteria h2 { margin: 0; font-size: 20px; letter-spacing: 0.06em; }
+.criteria-head button {
+  background: transparent;
+  border: 1px solid var(--ink);
+  padding: 6px 10px;
+}
+.ranges {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 10px 16px;
+}
+.range { display: grid; gap: 4px; }
+.range > span { font-size: 14px; }
+.range small { margin-left: 6px; color: var(--muted); font-size: 12px; }
+.range-inputs { display: flex; align-items: center; gap: 6px; }
+.range input {
+  width: 100%;
+  min-width: 0;
+  background: #fffdf8;
+  border: 1px solid var(--line);
+  padding: 8px;
+}
+.range em { font-style: normal; color: var(--muted); }
+.choice-row { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; align-items: start; }
+.choice-row > span { padding-top: 4px; color: var(--muted); }
+
 .layout {
   display: grid;
   grid-template-columns: 380px minmax(0, 1fr);
@@ -385,7 +420,9 @@ tbody th { font-weight: 700; white-space: nowrap; }
   .listings.has-detail .ask,
   .listings.has-detail .steps,
   .listings.has-detail .lede,
-  .listings.has-detail .status { display: none; }
+  .listings.has-detail .status,
+  .listings.has-detail .criteria { display: none; }
+  .choice-row { grid-template-columns: 1fr; }
   .sync-bar { flex-direction: column; align-items: flex-start; }
   .top { flex-direction: column; align-items: flex-start; }
   .layout { grid-template-columns: 1fr; }

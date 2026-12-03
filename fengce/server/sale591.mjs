@@ -36,18 +36,26 @@ export async function fetchSalePage(regionId, firstRow, token) {
   const houses = Array.isArray(data.house_list) ? data.house_list : [];
   return {
     total: Number(data.total) || 0,
-    items: houses.map(mapSaleHouse).filter((item) => item.city && item.caseNo),
+    items: houses.map((house) => mapSaleHouse(house)).filter((item) => item.city && item.caseNo),
   };
 }
 
-export function mapSaleHouse(house) {
+export function mapSaleHouse(house, now = new Date()) {
+  const clock = now instanceof Date ? now : new Date();
   const city = text(house.region_name);
   const district = text(house.section_name);
   const street = text(house.address || house.street_name);
   const address = `${city}${district}${street}`;
   const wan = numberPrice(house.price) || numberPrice(house.show_price);
   const area = Number(house.area);
-  const trade = house.is_newhouse || Number(house.type) === 8 ? "新建案" : "中古屋";
+  const main = Number(house.mainarea);
+  const kind = text(house.kind_name);
+  const layout = parseLayout(house.room);
+  const floors = parseFloors(house.floor);
+  const age = readAge(house, kind);
+  const tags = Array.isArray(house.tag) ? house.tag.map((tag) => String(tag)) : [];
+  const trade = house.is_newhouse || Number(house.type) === 8 ? "新建案" : kind === "土地" ? "土地" : "中古屋";
+  const ping = area > 0 ? area : null;
   return {
     sourceId: "sale591",
     sourceName: "591售屋",
@@ -57,16 +65,59 @@ export function mapSaleHouse(house) {
     address: address || text(house.title),
     city,
     district,
-    areaSqm: area > 0 ? Math.round(area * 3.305785 * 100) / 100 : null,
-    areaText: area > 0 ? `${area} 坪` : "",
+    areaSqm: ping != null ? Math.round(ping * 3.305785 * 100) / 100 : null,
+    areaText: ping != null ? `${ping} 坪` : "",
     share: "",
     layout: text(house.room),
     floor: text(house.floor),
-    zone: text(house.kind_name),
+    zone: text(house.layout_origin) || kind,
     price: wan > 0 ? Math.round(wan * 10000) : null,
     saleDate: text(house.refreshtime),
     postedAt: Number(house.posttime) || 0,
+    age,
+    buildYear: age == null ? null : rocYear(clock) - age,
+    ping,
+    mainPing: main > 0 ? main : null,
+    landPing: kind === "土地" ? ping : null,
+    rooms: layout.rooms,
+    floorFrom: floors.floorFrom,
+    floorTo: floors.floorTo,
+    shape: text(house.shape_name),
+    kind,
+    parking: house.has_carport === 1 || tags.some((tag) => tag.includes("車位")),
+    landUse: kind === "土地" ? text(house.layout_origin) : "",
   };
+}
+
+export function rocYear(date = new Date()) {
+  const taipei = new Date(date.getTime() + 8 * 60 * 60 * 1000);
+  return taipei.getUTCFullYear() - 1911;
+}
+
+export function parseLayout(room) {
+  const value = String(room ?? "");
+  const rooms = value.match(/(\d+)房/);
+  return { rooms: rooms ? Number(rooms[1]) : null };
+}
+
+export function parseFloors(floor) {
+  const value = String(floor ?? "");
+  const span = value.match(/(\d+)F~(\d+)F/);
+  if (span) return { floorFrom: Number(span[1]), floorTo: Number(span[2]) };
+  const whole = value.match(/整棟\/(\d+)F/);
+  if (whole) return { floorFrom: 1, floorTo: Number(whole[1]) };
+  const one = value.match(/(\d+)F/);
+  if (one) return { floorFrom: Number(one[1]), floorTo: Number(one[1]) };
+  return { floorFrom: null, floorTo: null };
+}
+
+function readAge(house, kind) {
+  if (kind === "土地") return null;
+  const shown = String(house.showhouseage ?? "");
+  if (shown === "-") return null;
+  const age = Number(house.houseage);
+  if (!Number.isFinite(age) || age < 0 || age > 150) return null;
+  return age;
 }
 
 function numberPrice(value) {

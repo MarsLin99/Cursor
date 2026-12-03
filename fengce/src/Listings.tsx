@@ -15,6 +15,16 @@ type Listing = {
   floor: string;
   zone: string;
   price: number | null;
+  age: number | null;
+  buildYear: number | null;
+  ping: number | null;
+  mainPing: number | null;
+  landPing: number | null;
+  rooms: number | null;
+  shape: string;
+  kind: string;
+  parking: boolean;
+  landUse: string;
   saleDate: string;
   caseNo: string;
   sources: { id: string; name: string }[];
@@ -58,6 +68,67 @@ const changeLabel: Record<Change, string> = {
   same: "沒變",
 };
 
+type Criteria = {
+  priceMin: string;
+  priceMax: string;
+  ageMin: string;
+  ageMax: string;
+  yearMin: string;
+  yearMax: string;
+  pingMin: string;
+  pingMax: string;
+  mainMin: string;
+  mainMax: string;
+  landMin: string;
+  landMax: string;
+  floorMin: string;
+  floorMax: string;
+  rooms: string[];
+  kinds: string[];
+  shapes: string[];
+  parking: boolean;
+};
+
+const emptyCriteria = (): Criteria => ({
+  priceMin: "",
+  priceMax: "",
+  ageMin: "",
+  ageMax: "",
+  yearMin: "",
+  yearMax: "",
+  pingMin: "",
+  pingMax: "",
+  mainMin: "",
+  mainMax: "",
+  landMin: "",
+  landMax: "",
+  floorMin: "",
+  floorMax: "",
+  rooms: [],
+  kinds: [],
+  shapes: [],
+  parking: false,
+});
+
+const roomChoices = [
+  { id: "1", label: "1房" },
+  { id: "2", label: "2房" },
+  { id: "3", label: "3房" },
+  { id: "4+", label: "4房以上" },
+];
+const kindChoices = ["住宅", "套房", "店面", "辦公", "住辦", "廠房", "車位", "土地"];
+const shapeChoices = ["公寓", "電梯大樓", "華廈", "透天厝", "別墅"];
+
+const rangeFields: { min: keyof Criteria; max: keyof Criteria; label: string }[] = [
+  { min: "priceMin", max: "priceMax", label: "總價（萬）" },
+  { min: "ageMin", max: "ageMax", label: "屋齡（年）" },
+  { min: "yearMin", max: "yearMax", label: "完工年（民國或西元）" },
+  { min: "pingMin", max: "pingMax", label: "坪數" },
+  { min: "mainMin", max: "mainMax", label: "主建坪" },
+  { min: "landMin", max: "landMax", label: "地坪（土地）" },
+  { min: "floorMin", max: "floorMax", label: "樓層" },
+];
+
 const cityNames = [
   "台北市", "新北市", "基隆市", "桃園市", "新竹市", "新竹縣", "宜蘭縣",
   "台中市", "苗栗縣", "彰化縣", "南投縣", "雲林縣", "嘉義市", "嘉義縣",
@@ -96,6 +167,7 @@ export function Listings() {
   const [district, setDistrict] = useState(() => sessionStorage.getItem("fengce-district") ?? "");
   const [change, setChange] = useState("all");
   const [query, setQuery] = useState("");
+  const [criteria, setCriteria] = useState<Criteria>(emptyCriteria);
   const [page, setPage] = useState(1);
   const [data, setData] = useState<Payload | null>(null);
   const [failed, setFailed] = useState("");
@@ -118,6 +190,7 @@ export function Listings() {
     async function load() {
       try {
         const params = new URLSearchParams({ city, district, change, q: query, page: String(page) });
+        appendCriteria(params, criteria);
         const response = await fetch(`/api/listings?${params}`);
         if (!response.ok) throw new Error(String(response.status));
         const body = (await response.json()) as Payload;
@@ -134,7 +207,7 @@ export function Listings() {
       stop = true;
       window.clearTimeout(timer);
     };
-  }, [city, district, change, query, page]);
+  }, [city, district, change, query, page, criteria]);
 
   const [detail, setDetail] = useState<Listing | null>(null);
   useEffect(() => {
@@ -228,6 +301,20 @@ export function Listings() {
       {data?.error && <p className="none">{data.error}</p>}
 
       {city && (
+        <CriteriaForm
+          criteria={criteria}
+          onChange={(next) => {
+            setCriteria(next);
+            setPage(1);
+          }}
+          onClear={() => {
+            setCriteria(emptyCriteria());
+            setPage(1);
+          }}
+        />
+      )}
+
+      {city && (
         <div className={selected ? "layout has-item" : "layout"}>
           <div className="list-pane">
             <div className="filters" role="group" aria-label="異動">
@@ -282,8 +369,10 @@ export function Listings() {
                     <strong>{item.title}</strong>
                     <em>
                       {money(item.price)}
+                      {item.age != null ? ` · ${item.age}年` : ""}
                       {item.layout ? ` · ${item.layout}` : ""}
-                      {item.areaText ? ` · ${item.areaText}` : ""}
+                      {item.ping != null ? ` · ${item.ping}坪` : item.areaText ? ` · ${item.areaText}` : ""}
+                      {item.landPing != null ? ` · 地坪${item.landPing}坪` : ""}
                     </em>
                   </button>
                 </li>
@@ -291,7 +380,11 @@ export function Listings() {
             </ul>
             {data && data.matched === 0 && (
               <p className="none">
-                {data.running ? "這個地區還在寫入，請稍等。" : "這個地區目前沒有物件。"}
+                {criteriaActive(criteria)
+                  ? "沒有符合這些條件的物件。"
+                  : data.running
+                    ? "這個地區還在寫入，請稍等。"
+                    : "這個地區目前沒有物件。"}
               </p>
             )}
             {data && data.pages > 1 && (
@@ -342,15 +435,153 @@ export function Listings() {
   );
 }
 
+function CriteriaForm({
+  criteria,
+  onChange,
+  onClear,
+}: {
+  criteria: Criteria;
+  onChange: (next: Criteria) => void;
+  onClear: () => void;
+}) {
+  function setField(key: keyof Criteria, value: string) {
+    onChange({ ...criteria, [key]: value });
+  }
+  function toggle(key: "rooms" | "kinds" | "shapes", id: string) {
+    const current = criteria[key];
+    const next = current.includes(id) ? current.filter((item) => item !== id) : [...current, id];
+    onChange({ ...criteria, [key]: next });
+  }
+  return (
+    <form className="criteria" onSubmit={(event) => event.preventDefault()}>
+      <div className="criteria-head">
+        <h2>篩選條件</h2>
+        <button type="button" onClick={onClear} disabled={!criteriaActive(criteria)}>
+          清除條件
+        </button>
+      </div>
+      <div className="ranges">
+        {rangeFields.map((field) => (
+          <label key={field.label} className="range">
+            <span>{field.label}</span>
+            <span className="range-inputs">
+              <input
+                inputMode="decimal"
+                placeholder="最低"
+                aria-label={`${field.label}最低`}
+                value={String(criteria[field.min])}
+                onChange={(event) => setField(field.min, event.target.value)}
+              />
+              <em>到</em>
+              <input
+                inputMode="decimal"
+                placeholder="最高"
+                aria-label={`${field.label}最高`}
+                value={String(criteria[field.max])}
+                onChange={(event) => setField(field.max, event.target.value)}
+              />
+            </span>
+          </label>
+        ))}
+      </div>
+      <div className="choice-row">
+        <span>房數</span>
+        <div className="filters" role="group" aria-label="房數">
+          {roomChoices.map((choice) => (
+            <button
+              key={choice.id}
+              type="button"
+              className={criteria.rooms.includes(choice.id) ? "chip on" : "chip"}
+              onClick={() => toggle("rooms", choice.id)}
+            >
+              {choice.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="choice-row">
+        <span>類型</span>
+        <div className="filters" role="group" aria-label="類型">
+          {kindChoices.map((choice) => (
+            <button
+              key={choice}
+              type="button"
+              className={criteria.kinds.includes(choice) ? "chip on" : "chip"}
+              onClick={() => toggle("kinds", choice)}
+            >
+              {choice}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="choice-row">
+        <span>型態</span>
+        <div className="filters" role="group" aria-label="型態">
+          {shapeChoices.map((choice) => (
+            <button
+              key={choice}
+              type="button"
+              className={criteria.shapes.includes(choice) ? "chip on" : "chip"}
+              onClick={() => toggle("shapes", choice)}
+            >
+              {choice}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="choice-row">
+        <span>車位</span>
+        <div className="filters" role="group" aria-label="車位">
+          <button
+            type="button"
+            className={criteria.parking ? "chip on" : "chip"}
+            onClick={() => onChange({ ...criteria, parking: !criteria.parking })}
+          >
+            要有車位
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+}
+
+function appendCriteria(params: URLSearchParams, criteria: Criteria) {
+  for (const field of rangeFields) {
+    const min = String(criteria[field.min]).trim();
+    const max = String(criteria[field.max]).trim();
+    if (min) params.set(field.min, min);
+    if (max) params.set(field.max, max);
+  }
+  if (criteria.rooms.length) params.set("rooms", criteria.rooms.join(","));
+  if (criteria.kinds.length) params.set("kinds", criteria.kinds.join(","));
+  if (criteria.shapes.length) params.set("shapes", criteria.shapes.join(","));
+  if (criteria.parking) params.set("parking", "1");
+}
+
+function criteriaActive(criteria: Criteria) {
+  return rangeFields.some((field) => String(criteria[field.min]).trim() || String(criteria[field.max]).trim())
+    || criteria.rooms.length > 0
+    || criteria.kinds.length > 0
+    || criteria.shapes.length > 0
+    || criteria.parking;
+}
+
 function House({ item, onBack }: { item: Listing; onBack: () => void }) {
   const rows = [
     { label: "地區", value: `${item.city}${item.district}` },
     { label: "地址", value: item.address },
     { label: "總價", value: money(item.price) },
+    { label: "屋齡", value: item.age != null ? `${item.age} 年` : "" },
+    { label: "完工年", value: item.buildYear != null ? `民國 ${item.buildYear} 年` : "" },
     { label: "格局", value: item.layout },
     { label: "樓層", value: item.floor },
-    { label: "面積", value: item.areaText ? `${item.areaText}${ping(item.areaText)}` : "" },
-    { label: "類型", value: item.trade },
+    { label: "坪數", value: item.ping != null ? `${item.ping} 坪` : item.areaText ? `${item.areaText}${ping(item.areaText)}` : "" },
+    { label: "主建坪", value: item.mainPing != null ? `${item.mainPing} 坪` : "" },
+    { label: "地坪", value: item.landPing != null ? `${item.landPing} 坪` : "" },
+    { label: "型態", value: item.shape },
+    { label: "類型", value: item.kind || item.trade },
+    { label: "車位", value: item.parking ? "有" : "" },
+    { label: "用地", value: item.landUse },
     { label: "使用分區", value: item.zone },
     { label: "持分", value: item.share },
     { label: "日期", value: item.saleDate },

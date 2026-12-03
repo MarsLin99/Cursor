@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createCrawl } from "./crawl.mjs";
 import { fetchAll } from "./fetch.mjs";
-import { formatTaipei, mergeCatalog, nextMidnightTaipei } from "./engine.mjs";
+import { formatTaipei, matchesFilters, mergeCatalog, nextMidnightTaipei } from "./engine.mjs";
 import { cities, cityByName } from "./regions.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -103,11 +103,13 @@ function listQuery(url) {
   const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
   const page = Math.max(1, Number(url.searchParams.get("page") ?? 1) || 1);
   const pageSize = 20;
+  const criteria = readCriteria(url);
   if (city) crawl.requestCity(city);
 
   let rows = state.listings;
   if (city) rows = rows.filter((item) => item.city === city);
   if (district) rows = rows.filter((item) => item.district === district);
+  rows = rows.filter((item) => matchesFilters(item, criteria));
   const counts = {
     new: rows.filter((item) => item.change === "new").length,
     price: rows.filter((item) => item.change === "price").length,
@@ -162,6 +164,41 @@ function listQuery(url) {
     areas,
     districts,
   });
+}
+
+function readCriteria(url) {
+  const list = (key) =>
+    (url.searchParams.get(key) ?? "")
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+  return {
+    priceMin: numberParam(url, "priceMin"),
+    priceMax: numberParam(url, "priceMax"),
+    ageMin: numberParam(url, "ageMin"),
+    ageMax: numberParam(url, "ageMax"),
+    yearMin: numberParam(url, "yearMin"),
+    yearMax: numberParam(url, "yearMax"),
+    pingMin: numberParam(url, "pingMin"),
+    pingMax: numberParam(url, "pingMax"),
+    mainMin: numberParam(url, "mainMin"),
+    mainMax: numberParam(url, "mainMax"),
+    landMin: numberParam(url, "landMin"),
+    landMax: numberParam(url, "landMax"),
+    floorMin: numberParam(url, "floorMin"),
+    floorMax: numberParam(url, "floorMax"),
+    rooms: list("rooms"),
+    kinds: list("kinds"),
+    shapes: list("shapes"),
+    parking: url.searchParams.get("parking") === "1",
+  };
+}
+
+function numberParam(url, key) {
+  const raw = (url.searchParams.get(key) ?? "").trim();
+  if (!raw) return null;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : null;
 }
 
 function send(response, status, body) {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { absorb, collapseGroup, finishCity, mergeCatalog, parseFnpHtml } from "./engine.mjs";
+import { absorb, collapseGroup, finishCity, matchesFilters, mergeCatalog, parseFnpHtml } from "./engine.mjs";
 import { mapSaleHouse } from "./sale591.mjs";
 
 const base = {
@@ -95,16 +95,109 @@ test("591 的萬元要換成元，格局分開記", () => {
     address: "民權東路六段123巷",
     price: 1788,
     area: 12.63,
+    mainarea: 8.2,
     room: "2房1廳1衛",
     floor: "4F/5F",
     kind_name: "住宅",
+    shape_name: "電梯大樓",
+    houseage: 6,
+    showhouseage: "6年",
+    has_carport: 1,
     type: "2",
-  });
+  }, new Date("2026-12-03T00:00:00Z"));
   assert.equal(item.price, 17880000);
   assert.equal(item.address, "台北市內湖區民權東路六段123巷");
   assert.equal(item.layout, "2房1廳1衛");
   assert.equal(item.trade, "中古屋");
   assert.equal(item.areaText, "12.63 坪");
+  assert.equal(item.age, 6);
+  assert.equal(item.buildYear, 109);
+  assert.equal(item.ping, 12.63);
+  assert.equal(item.mainPing, 8.2);
+  assert.equal(item.landPing, null);
+  assert.equal(item.rooms, 2);
+  assert.equal(item.floorFrom, 4);
+  assert.equal(item.shape, "電梯大樓");
+  assert.equal(item.parking, true);
+});
+
+test("整頁轉換不會把序號當成日期", () => {
+  const row = {
+    houseid: 1,
+    region_name: "台北市",
+    section_name: "大安區",
+    address: "仁愛路",
+    price: 1000,
+    area: 20,
+    kind_name: "住宅",
+    houseage: 3,
+    showhouseage: "3年",
+    room: "2房",
+    floor: "2F/5F",
+    type: "2",
+  };
+  const items = [row, row].map(mapSaleHouse);
+  assert.equal(items[1].age, 3);
+  assert.equal(typeof items[1].buildYear, "number");
+});
+
+test("土地的坪數記成地坪，沒有屋齡", () => {
+  const item = mapSaleHouse({
+    houseid: 9,
+    title: "建地",
+    region_name: "新北市",
+    section_name: "瑞芳區",
+    address: "建基路",
+    price: 1380,
+    area: 76.01,
+    mainarea: 0,
+    kind_name: "土地",
+    houseage: 0,
+    showhouseage: "-",
+    layout_origin: "建地",
+    floor: "",
+    room: "",
+    type: "2",
+  });
+  assert.equal(item.trade, "土地");
+  assert.equal(item.landPing, 76.01);
+  assert.equal(item.age, null);
+  assert.equal(item.landUse, "建地");
+});
+
+test("篩選可以同時限制屋齡、坪數、地坪、房數和樓層", () => {
+  const house = {
+    price: 15000000,
+    age: 8,
+    buildYear: 107,
+    ping: 32,
+    mainPing: 18,
+    landPing: null,
+    rooms: 3,
+    floorFrom: 6,
+    floorTo: 6,
+    kind: "住宅",
+    shape: "電梯大樓",
+    parking: true,
+  };
+  const land = { ...house, kind: "土地", shape: "", age: null, buildYear: null, ping: 80, landPing: 80, rooms: null, floorFrom: null, floorTo: null, parking: false };
+  assert.equal(matchesFilters(house, { ageMin: 5, ageMax: 10, pingMin: 30, pingMax: 40, rooms: ["3"], shapes: ["電梯大樓"] }), true);
+  assert.equal(matchesFilters(house, { ageMax: 5 }), false);
+  assert.equal(matchesFilters(house, { yearMin: 2020 }), false);
+  assert.equal(matchesFilters(house, { yearMin: 100, yearMax: 110 }), true);
+  assert.equal(matchesFilters(land, { landMin: 50, kinds: ["土地"] }), true);
+  assert.equal(matchesFilters(house, { landMin: 50 }), false);
+  assert.equal(matchesFilters(house, { rooms: ["4+"] }), false);
+  assert.equal(matchesFilters({ ...house, rooms: 5 }, { rooms: ["4+"] }), true);
+  assert.equal(matchesFilters(house, { floorMin: 8 }), false);
+});
+
+test("補上原本沒有的屋齡，不算成異動", () => {
+  const first = absorb([], [base], "t1");
+  const next = absorb(first.listings, [{ ...base, age: 6, ping: 20 }], "t2");
+  assert.equal(next.listings.length, 1);
+  assert.equal(next.listings[0].age, 6);
+  assert.equal(next.listings[0].change, "same");
 });
 
 test("逐頁寫入保留其他縣市，寫完才拿掉這個縣市消失的出售物件", () => {
